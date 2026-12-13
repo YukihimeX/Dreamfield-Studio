@@ -12,9 +12,11 @@ import {
     deleteGalleryItem,
     saveComposerState,
     loadComposerState,
+    consumePendingAnimatePayload,
 } from '../lib/galleryStore.js';
 import { videoQueue } from '../lib/generationQueue.js';
 import { isElectronStorageAvailable } from '../lib/autoSaveService.js';
+import { estimateGenerationCost } from '../lib/balanceAndCost.js';
 import { generateThumbnail } from '../lib/uploadHistory.js';
 import { downloadImage } from '../../packages/studio/src/utils/downloadImage.js';
 import { SettingsModal } from './SettingsModal.js';
@@ -371,7 +373,17 @@ export function VideoStudio() {
 
         renderFrameTray();
         const active = queueJobs.filter((j) => j.status === 'running' || j.status === 'queued').length;
-        generateBtn.textContent = active > 0 ? '+ Queue Video ✨' : 'Generate Video ✨';
+        const est = estimateGenerationCost({
+            provider: state.provider,
+            modelObj: m,
+            modelId: state.model,
+            mediaType: 'video',
+            batchCount: 1,
+            resolution: state.resolution,
+            duration: state.duration,
+        });
+        const costTag = est.totalCost > 0 ? ` · ${est.label}` : (state.provider === 'local' ? ' · Free' : '');
+        generateBtn.textContent = `${active > 0 ? '+ Queue Video' : 'Generate Video'} ✨${costTag}`;
     }
 
     // Model Picker Popover
@@ -586,10 +598,50 @@ export function VideoStudio() {
     toolbar.querySelector('#vgal-fav').onclick = (e) => { state.onlyFavorites = !state.onlyFavorites; e.currentTarget.classList.toggle('text-amber-300', state.onlyFavorites); renderGallery(); };
     toolbar.querySelector('#vgal-clear-failed').onclick = () => videoQueue.clearFailed();
 
+    // Update estimated cost live when duration or resolution changes
+    durSelect.onchange = (e) => { state.duration = Number(e.target.value); syncUI(); schedulePersist(); };
+    resSelect.onchange = (e) => { state.resolution = e.target.value; syncUI(); schedulePersist(); };
+
+    // Receive 1-click "🎬 Animate in Video Studio" handoff from Image Gallery / Lightbox
+    const applyAnimatePayload = (payload) => {
+        if (!payload?.url) return;
+        state.startFrame = {
+            url: payload.url,
+            thumbnail: payload.thumbnail || payload.url,
+            name: payload.name || 'Image Frame',
+        };
+        if (payload.prompt && !state.prompt.trim()) {
+            state.prompt = payload.prompt;
+            textarea.value = state.prompt;
+        } else if (payload.prompt) {
+            state.prompt = payload.prompt;
+            textarea.value = state.prompt;
+        }
+        const cur = getSelectedModelObj();
+        if (cur?.mode === 't2v') {
+            const i2v = getUnifiedVideoModels({ providerFilter: state.provider }).find((m) => m.mode === 'i2v')
+                || getUnifiedVideoModels().find((m) => m.mode === 'i2v');
+            if (i2v) selectModel(i2v);
+        }
+        syncUI();
+        schedulePersist();
+        setTimeout(() => textarea.focus(), 60);
+    };
+
+    window.addEventListener('dreamfield:animate-image', (e) => {
+        if (e.detail) {
+            consumePendingAnimatePayload(); // clear pending so it isn't applied twice
+            applyAnimatePayload(e.detail);
+        }
+    });
+
     videoQueue.onItemSaved = (item) => { galleryItems.unshift(item); renderGallery(); };
     videoQueue.subscribe((jobs) => { queueJobs = jobs; syncUI(); renderGallery(); });
 
-    syncUI();
+    const pending = consumePendingAnimatePayload();
+    if (pending) applyAnimatePayload(pending);
+    else syncUI();
+
     listGalleryItems('video').then((items) => { galleryItems = items; renderGallery(); });
 
     return container;

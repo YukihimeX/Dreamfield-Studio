@@ -716,6 +716,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <span id="cl-status" class="text-[11px] text-white/50"></span>
                     <div class="flex items-center gap-2 ml-auto">
+                        ${selectedProvider !== 'none' ? `<button id="cl-sync-gallery" type="button" class="px-3.5 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 font-bold">☁ Sync Gallery</button>` : ''}
                         ${selectedProvider !== 'none' ? `<button id="cl-test" type="button" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold">Test Upload</button>` : ''}
                         <button id="cl-save" type="button" class="px-5 py-2.5 rounded-xl bg-primary text-black font-black hover:brightness-110">Save Cloud Settings</button>
                     </div>
@@ -797,6 +798,30 @@ export function SettingsModal(onClose, initialTab = 'api') {
                         status.textContent = `✗ ${err.message}`;
                         status.className = 'text-[11px] text-red-400 font-bold';
                     }
+                }
+            });
+
+            panel.querySelector('#cl-sync-gallery')?.addEventListener('click', async () => {
+                const status = panel.querySelector('#cl-status');
+                status.textContent = 'Syncing gallery index with cloud...';
+                status.className = 'text-[11px] text-cyan-300';
+                try {
+                    const payload = collectCloudPayload();
+                    const updated = isDesktop
+                        ? await window.dreamfield.cloud.setConfig(payload)
+                        : saveMobileCloudConfig(payload);
+                    Object.assign(cfg, updated);
+                    const { listGalleryItems, mergeGalleryItems } = await import('../lib/galleryStore.js');
+                    const { syncGalleryWithCloud } = await import('../lib/autoSaveService.js');
+                    const localAll = await listGalleryItems(null);
+                    const res = await syncGalleryWithCloud(localAll);
+                    const merged = await mergeGalleryItems(res?.items || []);
+                    status.textContent = `✓ Synced! ${merged.added} pulled, ${res?.mergedCount || 0} total in cloud index.`;
+                    status.className = 'text-[11px] text-emerald-400 font-bold';
+                    window.dispatchEvent(new CustomEvent('dreamfield:gallery-synced'));
+                } catch (err) {
+                    status.textContent = `✗ ${err.message}`;
+                    status.className = 'text-[11px] text-red-400 font-bold';
                 }
             });
 

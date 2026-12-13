@@ -3,6 +3,7 @@ import { getQueueConcurrency } from './providers/providerStore.js';
 import { saveGalleryItem } from './galleryStore.js';
 import { autoSaveAndSync } from './autoSaveService.js';
 import { localAI } from './localInferenceClient.js';
+import { estimateGenerationCost, recordEstimatedSpend, fetchAllConfiguredBalances } from './balanceAndCost.js';
 
 /**
  * Concurrent Generation Queue & Batch Manager.
@@ -208,6 +209,23 @@ export class GenerationQueue {
             if (this.onItemSaved) {
                 savedItems.forEach((item) => this.onItemSaved(item));
             }
+
+            // Track daily estimated spend & quietly refresh live API credit balances
+            try {
+                const est = estimateGenerationCost({
+                    provider: p.provider,
+                    modelId: p.model,
+                    mediaType: this.mediaType,
+                    batchCount: 1,
+                    inputImageCount: Array.isArray(p.images_list) ? p.images_list.length : (p.image_url ? 1 : 0),
+                    resolution: p.resolution,
+                    duration: p.duration,
+                });
+                if (est.totalCost > 0) recordEstimatedSpend(p.provider || 'muapi', est.totalCost);
+                if (typeof window !== 'undefined' && !this.executor) {
+                    fetchAllConfiguredBalances().catch(() => {});
+                }
+            } catch (_) { /* ignore */ }
         } catch (err) {
             if (err?.name === 'AbortError' || job.controller.signal.aborted) {
                 this.jobs = this.jobs.filter((j) => j.id !== job.id);

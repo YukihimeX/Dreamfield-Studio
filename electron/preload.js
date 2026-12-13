@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('dreamfield', {
         startGDriveAuth: (opts) => ipcRenderer.invoke('cloud:gdrive-auth', opts),
         testConnection: (overrideCfg) => ipcRenderer.invoke('cloud:test', overrideCfg),
         upload: (payload) => ipcRenderer.invoke('cloud:upload', payload),
+        syncGallery: (payload) => ipcRenderer.invoke('cloud:sync-gallery', payload),
     },
     http: {
         request: (opts) => ipcRenderer.invoke('dreamfield:http-request', opts),

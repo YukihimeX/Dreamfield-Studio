@@ -15,16 +15,23 @@ import {
     listGalleryItems,
     updateGalleryItem,
     deleteGalleryItem,
+    mergeGalleryItems,
     saveComposerState,
     loadComposerState,
+    requestAnimateInVideoStudio,
 } from '../lib/galleryStore.js';
 import { imageQueue } from '../lib/generationQueue.js';
-import { isElectronStorageAvailable } from '../lib/autoSaveService.js';
+import { isElectronStorageAvailable, syncGalleryWithCloud } from '../lib/autoSaveService.js';
 import { ENHANCE_TAGS, QUICK_PROMPTS } from '../lib/promptUtils.js';
 import { downloadImage } from '../../packages/studio/src/utils/downloadImage.js';
 import { generateThumbnail } from '../lib/uploadHistory.js';
 import { SettingsModal } from './SettingsModal.js';
 import { openGalleryLightbox } from './GalleryLightbox.js';
+import { openElementModal } from './ElementModal.js';
+import { getSavedElements, resolveElementsInPrompt } from '../lib/elementsStore.js';
+import { mergeReferenceImagesToJpeg } from '../lib/imageMerger.js';
+import { expandPromptMatrix, buildCompareJobs } from '../lib/promptMatrix.js';
+import { estimateGenerationCost, formatUsd } from '../lib/balanceAndCost.js';
 import { t } from '../lib/i18n.js';
 
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,9 +79,15 @@ export function ImageStudio() {
         enableSafetyChecker: typeof saved.enableSafetyChecker === 'boolean' ? saved.enableSafetyChecker : getDefaultSafetyChecker(),
         referenceImages: Array.isArray(saved.referenceImages) ? saved.referenceImages : [], // [{ url, thumbnail, name }]
         useReferences: saved.useReferences !== false,
+        autoMergeRefs: Boolean(saved.autoMergeRefs),
         composerCollapsed: false,
         showAdvanced: false,
         showTools: false,
+        showCompare: false,
+        compareModels: [],
+        compareVariantsText: '',
+        compareLockSeed: true,
+        compareSearch: '',
         // Gallery filters & bulk select
         searchQuery: '',
         onlyFavorites: false,
@@ -116,6 +129,7 @@ export function ImageStudio() {
                 enableSafetyChecker: state.enableSafetyChecker,
                 referenceImages: state.referenceImages,
                 useReferences: state.useReferences,
+                autoMergeRefs: state.autoMergeRefs,
             });
         }, 200);
     };
@@ -207,6 +221,11 @@ export function ImageStudio() {
             <!-- Bulk Select Mode -->
             <button id="gal-select-btn" type="button" class="px-2.5 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-bold text-white/70 hover:text-white transition-all" title="Select multiple images for bulk download or delete">
                 ☑ Select
+            </button>
+
+            <!-- Cloud Gallery Read-Back Sync -->
+            <button id="gal-cloud-sync-btn" type="button" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-cyan-500/25 bg-cyan-500/10 hover:bg-cyan-500/20 text-[11px] font-bold text-cyan-300 transition-all" title="Pull & Push gallery index with Cloud Storage (Google Drive / S3 / WebDAV)">
+                <span>☁ Sync</span>
             </button>
 
             <!-- Auto-save folder status pill -->
@@ -412,9 +431,15 @@ export function ImageStudio() {
     `;
     composerDock.appendChild(toolsDrawer);
 
+    // Collapsible A-B Model Compare & Prompt Matrix Drawer
+    const compareDrawer = document.createElement('div');
+    compareDrawer.id = 'compare-matrix-drawer';
+    compareDrawer.className = 'hidden w-full max-w-5xl mx-auto mb-2.5 bg-[#101018]/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-4 shadow-4xl max-h-[52vh] overflow-y-auto custom-scrollbar text-xs';
+    composerDock.appendChild(compareDrawer);
+
     // Main Composer Card
     const composerCard = document.createElement('div');
-    composerCard.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-2.5 sm:p-3 md:p-4 shadow-4xl flex flex-col gap-2.5 sm:gap-3 transition-all';
+    composerCard.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-2.5 sm:p-3 md:p-4 shadow-4xl flex flex-col gap-2.5 sm:gap-3 transition-all relative';
 
     // Mobile-only compact collapse header (gives full-screen gallery browsing on phones)
     const mobileCollapseRow = document.createElement('div');
@@ -425,6 +450,12 @@ export function ImageStudio() {
     `;
     mobileCollapseRow.querySelector('#mobile-hide-composer').onclick = () => setMobileComposerCollapsed(true);
     composerCard.appendChild(mobileCollapseRow);
+
+    // @ Elements / Soul ID Quick-Insert Bar
+    const elementsBar = document.createElement('div');
+    elementsBar.id = 'df-elements-bar';
+    elementsBar.className = 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-white/10';
+    composerCard.appendChild(elementsBar);
 
     // Reference Images Tray (stays intact across model switches!)
     const refTray = document.createElement('div');
@@ -439,6 +470,12 @@ export function ImageStudio() {
     refFileInput.multiple = true;
     refFileInput.className = 'hidden';
     composerCard.appendChild(refFileInput);
+
+    // Live `@` Autocomplete Dropdown for saved @ Elements / Soul IDs
+    const atSuggestBox = document.createElement('div');
+    atSuggestBox.id = 'df-at-suggest';
+    atSuggestBox.className = 'hidden absolute left-4 bottom-full mb-2 w-72 max-h-56 overflow-y-auto custom-scrollbar rounded-2xl bg-[#10101a]/98 border border-primary/40 shadow-4xl p-1.5 z-[95]';
+    composerCard.appendChild(atSuggestBox);
 
     // Top Input Row
     const inputRow = document.createElement('div');
@@ -461,7 +498,7 @@ export function ImageStudio() {
     const textarea = document.createElement('textarea');
     textarea.id = 'dreamfield-prompt-input';
     textarea.rows = 2;
-    textarea.placeholder = 'Describe your image... (Ctrl+Enter to queue · Drag/paste reference images anytime)';
+    textarea.placeholder = 'Describe your image... Type @ for Soul ID / Elements · Use {a|b} for variants · Drag/paste refs';
     textarea.className = 'flex-1 bg-transparent border-none text-white text-sm md:text-base placeholder:text-white/35 focus:outline-none resize-none leading-relaxed min-h-[44px] max-h-[160px] overflow-y-auto custom-scrollbar py-1';
     textarea.value = state.prompt;
 
@@ -469,15 +506,84 @@ export function ImageStudio() {
         textarea.style.height = 'auto';
         textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
     };
+
+    const insertElementHandle = (handle, replaceTriggerRange = null) => {
+        const val = textarea.value;
+        const pos = textarea.selectionStart ?? val.length;
+        let nextVal;
+        let nextCursor;
+        if (replaceTriggerRange) {
+            nextVal = `${val.slice(0, replaceTriggerRange.start)}@${handle} ${val.slice(replaceTriggerRange.end)}`;
+            nextCursor = replaceTriggerRange.start + handle.length + 2;
+        } else {
+            const prefix = val.slice(0, pos);
+            const needSpace = prefix.length > 0 && !/\s$/.test(prefix);
+            const insertText = `${needSpace ? ' ' : ''}@${handle} `;
+            nextVal = prefix + insertText + val.slice(pos);
+            nextCursor = pos + insertText.length;
+        }
+        textarea.value = nextVal;
+        state.prompt = nextVal;
+        atSuggestBox.classList.add('hidden');
+        autoResizeTextarea();
+        updateGenerateButtonLabel();
+        schedulePersist();
+        textarea.focus();
+        try { textarea.setSelectionRange(nextCursor, nextCursor); } catch (_) { /* ignore */ }
+    };
+
+    const updateAtAutocomplete = () => {
+        const pos = textarea.selectionStart ?? textarea.value.length;
+        const before = textarea.value.slice(0, pos);
+        const match = /(?:^|\s)@([a-zA-Z0-9_\-\u4e00-\u9fff]*)$/.exec(before);
+        if (!match) {
+            atSuggestBox.classList.add('hidden');
+            return;
+        }
+        const query = match[1].toLowerCase();
+        const savedEls = getSavedElements().filter((el) =>
+            !query || el.handle.toLowerCase().includes(query) || el.name.toLowerCase().includes(query)
+        );
+        if (!savedEls.length) {
+            atSuggestBox.classList.add('hidden');
+            return;
+        }
+        const rangeStart = pos - match[1].length - 1;
+        atSuggestBox.innerHTML = '';
+        savedEls.slice(0, 8).forEach((el) => {
+            const thumb = el.images?.[0]?.thumbnail || el.images?.[0]?.url || '';
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-primary/15 text-left transition-all';
+            row.innerHTML = `
+                ${thumb ? `<img src="${escapeHtml(thumb)}" class="w-7 h-7 rounded-lg object-cover shrink-0 border border-white/15">` : `<span class="w-7 h-7 rounded-lg bg-primary/20 text-primary font-black text-xs flex items-center justify-center shrink-0">@</span>`}
+                <div class="min-w-0 flex-1">
+                    <div class="text-xs font-bold text-white truncate">@${escapeHtml(el.handle)}</div>
+                    <div class="text-[10px] text-white/45 truncate">${escapeHtml(el.triggerPrompt || el.name)}</div>
+                </div>
+            `;
+            row.onclick = () => insertElementHandle(el.handle, { start: rangeStart, end: pos });
+            atSuggestBox.appendChild(row);
+        });
+        atSuggestBox.classList.remove('hidden');
+    };
+
     textarea.oninput = () => {
         state.prompt = textarea.value;
         autoResizeTextarea();
+        updateAtAutocomplete();
+        updateGenerateButtonLabel();
         schedulePersist();
+    };
+    textarea.onblur = () => {
+        setTimeout(() => atSuggestBox.classList.add('hidden'), 150);
     };
     textarea.onkeydown = (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
             e.preventDefault();
             triggerGenerate();
+        } else if (e.key === 'Escape') {
+            atSuggestBox.classList.add('hidden');
         }
     };
 
@@ -536,14 +642,14 @@ export function ImageStudio() {
         batchGroup.appendChild(b);
     });
 
-    // Advanced & Tools Buttons
+    // Advanced, Tools & Compare Matrix Buttons
     const advBtn = document.createElement('button');
     advBtn.type = 'button';
     advBtn.className = 'px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white/75 hover:text-white transition-all';
     advBtn.textContent = '⚙ Advanced';
     advBtn.onclick = () => {
         state.showAdvanced = !state.showAdvanced;
-        if (state.showAdvanced) state.showTools = false;
+        if (state.showAdvanced) { state.showTools = false; state.showCompare = false; }
         syncComposerUI();
     };
 
@@ -553,7 +659,26 @@ export function ImageStudio() {
     toolsBtn.textContent = '✨ Tools';
     toolsBtn.onclick = () => {
         state.showTools = !state.showTools;
-        if (state.showTools) state.showAdvanced = false;
+        if (state.showTools) { state.showAdvanced = false; state.showCompare = false; }
+        syncComposerUI();
+    };
+
+    const compareBtn = document.createElement('button');
+    compareBtn.id = 'df-compare-btn';
+    compareBtn.type = 'button';
+    compareBtn.className = 'px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white/75 hover:text-white transition-all';
+    compareBtn.textContent = '⚖ Compare';
+    compareBtn.title = 'A-B Model Compare & Prompt Variable Matrix ({a|b|c})';
+    compareBtn.onclick = () => {
+        state.showCompare = !state.showCompare;
+        if (state.showCompare) {
+            state.showAdvanced = false;
+            state.showTools = false;
+            if (state.compareModels.length === 0) {
+                const cur = getSelectedModelObj();
+                if (cur) state.compareModels.push(cur);
+            }
+        }
         syncComposerUI();
     };
 
@@ -563,9 +688,15 @@ export function ImageStudio() {
     leftControls.appendChild(batchGroup);
     leftControls.appendChild(advBtn);
     leftControls.appendChild(toolsBtn);
+    leftControls.appendChild(compareBtn);
 
     const rightControls = document.createElement('div');
     rightControls.className = 'flex items-center gap-2 ml-auto';
+
+    // Estimated Batch Cost + Auto-Merge Savings Badge
+    const costBadge = document.createElement('div');
+    costBadge.id = 'df-cost-badge';
+    costBadge.className = 'hidden sm:flex flex-col items-end leading-tight text-right';
 
     // Non-blocking Generate / Queue button
     const generateBtn = document.createElement('button');
@@ -574,6 +705,7 @@ export function ImageStudio() {
     generateBtn.className = 'bg-primary text-black px-5 md:px-6 py-2.5 rounded-xl font-black text-xs md:text-sm hover:brightness-110 active:scale-95 transition-all flex items-center gap-2 shadow-lg shadow-cyan-500/20 whitespace-nowrap';
     generateBtn.onclick = () => triggerGenerate();
 
+    rightControls.appendChild(costBadge);
     rightControls.appendChild(generateBtn);
     controlsRow.appendChild(leftControls);
     controlsRow.appendChild(rightControls);
@@ -658,6 +790,284 @@ export function ImageStudio() {
         }
     });
 
+    function openMergePreviewModal(refs) {
+        const overlay = document.createElement('div');
+        overlay.className = 'fixed inset-0 z-[145] bg-black/85 backdrop-blur-md flex items-center justify-center p-4';
+        overlay.innerHTML = `
+            <div class="bg-[#0e0e15] border border-white/15 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-4xl text-xs text-white">
+                <div class="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+                    <div>
+                        <div class="font-black text-sm">🧩 Smart Zero-Crop Merged Preview (JPG)</div>
+                        <div id="mp-meta" class="text-[11px] text-white/50 mt-0.5">Composing ${refs.length} images...</div>
+                    </div>
+                    <button id="mp-close" type="button" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-white/60 hover:text-white">✕</button>
+                </div>
+                <div id="mp-stage" class="flex-1 overflow-auto p-4 bg-[#06060a] flex items-center justify-center min-h-[240px]">
+                    <div class="w-8 h-8 rounded-full border-2 border-primary/30 border-t-primary animate-spin"></div>
+                </div>
+                <div class="px-5 py-3 border-t border-white/10 bg-[#09090e] flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[10px] text-white/45">Max 5000×5000px · Original aspect ratios preserved · JPEG compressed</span>
+                    <div class="flex items-center gap-2">
+                        <button id="mp-keep-auto" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-bold">✓ Keep Auto-Merge ON</button>
+                        <button id="mp-replace-now" type="button" class="px-3.5 py-2 rounded-xl bg-primary text-black font-black hover:brightness-110">Flatten into 1 Ref Now</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        const close = () => { if (overlay.parentNode) overlay.remove(); };
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+        overlay.querySelector('#mp-close').onclick = close;
+        document.body.appendChild(overlay);
+
+        let mergedResult = null;
+        mergeReferenceImagesToJpeg(refs, { maxDimension: 5000, quality: 0.9 })
+            .then((res) => {
+                mergedResult = res;
+                const kb = Math.round(res.sizeBytes / 1024);
+                const sizeNote = res.normalized ? 'Sizes averaged (high variance)' : 'Original sizes preserved';
+                const capNote = res.capped ? ' · Scaled to ≤5000px' : '';
+                overlay.querySelector('#mp-meta').textContent =
+                    `${res.count} images → ${res.width}×${res.height}px · ${kb} KB JPG · ${sizeNote}${capNote}`;
+                overlay.querySelector('#mp-stage').innerHTML =
+                    `<img src="${res.dataUrl}" class="max-h-[60vh] max-w-full object-contain rounded-xl border border-white/10 shadow-2xl">`;
+            })
+            .catch((err) => {
+                overlay.querySelector('#mp-stage').innerHTML = `<div class="text-red-300 font-bold">Merge failed: ${escapeHtml(err.message)}</div>`;
+            });
+
+        overlay.querySelector('#mp-keep-auto').onclick = () => {
+            state.autoMergeRefs = true;
+            syncComposerUI();
+            schedulePersist();
+            close();
+        };
+        overlay.querySelector('#mp-replace-now').onclick = () => {
+            if (!mergedResult) return;
+            state.referenceImages = [{
+                url: mergedResult.dataUrl,
+                thumbnail: mergedResult.dataUrl,
+                name: mergedResult.filename,
+            }];
+            state.autoMergeRefs = false;
+            state.useReferences = true;
+            syncComposerUI();
+            schedulePersist();
+            close();
+        };
+    }
+
+    function renderElementsBar() {
+        const savedEls = getSavedElements();
+        elementsBar.innerHTML = '';
+
+        const label = document.createElement('span');
+        label.className = 'text-[10px] font-black uppercase tracking-wider text-white/40 shrink-0 mr-0.5';
+        label.textContent = '@ Elements';
+        elementsBar.appendChild(label);
+
+        savedEls.forEach((el) => {
+            const isMentioned = new RegExp(`@${el.handle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(state.prompt);
+            const thumb = el.images?.[0]?.thumbnail || el.images?.[0]?.url || '';
+            const chip = document.createElement('div');
+            chip.className = `flex items-center gap-1.5 pl-1.5 pr-1 py-1 rounded-xl border text-[11px] font-bold shrink-0 transition-all cursor-pointer ${
+                isMentioned
+                    ? 'bg-primary/20 border-primary/50 text-primary'
+                    : 'bg-white/5 hover:bg-white/10 border-white/10 text-white/80'
+            }`;
+            chip.title = `${el.name}${el.triggerPrompt ? ` — ${el.triggerPrompt}` : ''} (Click to insert @${el.handle})`;
+            chip.innerHTML = `
+                ${thumb ? `<img src="${escapeHtml(thumb)}" class="w-5 h-5 rounded-md object-cover border border-white/15">` : `<span class="w-5 h-5 rounded-md bg-white/10 text-[10px] flex items-center justify-center">@</span>`}
+                <span class="max-w-[110px] truncate">@${escapeHtml(el.handle)}</span>
+                <button type="button" class="el-edit-chip px-1 text-[10px] text-white/40 hover:text-white" title="Edit @${escapeHtml(el.handle)}">✎</button>
+            `;
+            chip.onclick = () => insertElementHandle(el.handle);
+            chip.querySelector('.el-edit-chip').onclick = (e) => {
+                e.stopPropagation();
+                openElementModal({ existing: el, onSaved: () => syncComposerUI() });
+            };
+            elementsBar.appendChild(chip);
+        });
+
+        const addBtn = document.createElement('button');
+        addBtn.id = 'df-add-element-btn';
+        addBtn.type = 'button';
+        addBtn.className = 'px-2.5 py-1 rounded-xl bg-white/5 hover:bg-primary/15 border border-dashed border-white/20 hover:border-primary/50 text-[11px] font-bold text-white/65 hover:text-primary shrink-0 transition-all';
+        addBtn.textContent = savedEls.length ? '+ New @ Element' : '+ Create @ Element / Soul ID';
+        addBtn.onclick = () => openElementModal({
+            seedImages: state.referenceImages,
+            onSaved: (created) => {
+                if (created?.handle) insertElementHandle(created.handle);
+                syncComposerUI();
+            },
+        });
+        elementsBar.appendChild(addBtn);
+    }
+
+    function renderCompareDrawer() {
+        if (!state.showCompare) return;
+        const allModels = getUnifiedImageModels();
+        const selectedKeys = new Set(state.compareModels.map((m) => `${m.provider}:${m.id}`));
+        const q = (state.compareSearch || '').trim().toLowerCase();
+        const filteredModels = q
+            ? allModels.filter((m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || m.providerName.toLowerCase().includes(q))
+            : allModels.slice(0, 24);
+
+        const extraLines = state.compareVariantsText.split('\n').map((s) => s.trim()).filter(Boolean);
+        const promptPreview = expandPromptMatrix(state.prompt || 'Your prompt here', extraLines);
+        const modelCount = Math.max(1, state.compareModels.length);
+        const totalJobs = promptPreview.length * modelCount;
+        const activeRefsCount = state.useReferences ? state.referenceImages.length : 0;
+        const totalEstUsd = (state.compareModels.length ? state.compareModels : [getSelectedModelObj()].filter(Boolean))
+            .reduce((sum, m) => sum + estimateGenerationCost({
+                provider: m.provider,
+                modelObj: m,
+                modelId: m.id,
+                mediaType: 'image',
+                batchCount: promptPreview.length,
+                inputImageCount: activeRefsCount,
+                mergedInput: state.autoMergeRefs && activeRefsCount >= 2,
+                resolution: state.resolution,
+            }).totalCost, 0);
+
+        compareDrawer.innerHTML = `
+            <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-white/10">
+                <div>
+                    <span class="text-xs font-black uppercase tracking-wider text-white">⚖ A-B Model Compare & Prompt Variable Matrix</span>
+                    <span class="ml-2 text-[10px] text-white/45">Compare 2–4 models side-by-side or expand <code class="text-primary">{option A|option B}</code> wildcards</span>
+                </div>
+                <button id="cmp-close" type="button" class="text-white/40 hover:text-white text-xs font-bold px-2 py-0.5 rounded-lg hover:bg-white/10">✕ Close</button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Left: Pick 2-4 Models -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-[10px] font-bold uppercase tracking-wider text-white/45">Models to Compare (${state.compareModels.length}/4)</label>
+                        <input id="cmp-model-search" type="text" value="${escapeHtml(state.compareSearch)}" placeholder="Filter models..." class="bg-white/5 border border-white/10 rounded-lg px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-primary/50 w-40">
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                        ${state.compareModels.map((m) => {
+                            const pm = getProviderMeta(m.provider);
+                            return `<span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-primary/15 border border-primary/40 text-[11px] font-bold text-white">
+                                <span class="px-1 rounded text-[9px] font-black text-black" style="background:${pm.color}">${escapeHtml(pm.badge)}</span>
+                                <span class="truncate max-w-[130px]">${escapeHtml(m.name)}</span>
+                                <button type="button" data-rm-cmp="${escapeHtml(`${m.provider}:${m.id}`)}" class="cmp-rm text-white/50 hover:text-red-300">✕</button>
+                            </span>`;
+                        }).join('')}
+                    </div>
+                    <div class="max-h-32 overflow-y-auto custom-scrollbar flex flex-col gap-1 pr-1">
+                        ${filteredModels.slice(0, 30).map((m) => {
+                            const key = `${m.provider}:${m.id}`;
+                            const picked = selectedKeys.has(key);
+                            const pm = getProviderMeta(m.provider);
+                            return `<button type="button" data-toggle-cmp="${escapeHtml(key)}" class="cmp-pick-btn flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left transition-all ${
+                                picked ? 'bg-primary/15 border-primary/40 text-white' : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/5 text-white/75'
+                            }">
+                                <span class="flex items-center gap-1.5 min-w-0">
+                                    <span class="px-1 rounded text-[9px] font-black text-black shrink-0" style="background:${pm.color}">${escapeHtml(pm.badge)}</span>
+                                    <span class="truncate font-bold text-[11px]">${escapeHtml(m.name)}</span>
+                                </span>
+                                <span class="text-[10px] font-black ${picked ? 'text-primary' : 'text-white/30'}">${picked ? '✓' : '+'}</span>
+                            </button>`;
+                        }).join('')}
+                    </div>
+                </div>
+
+                <!-- Right: Prompt Variants + Seed + Launch -->
+                <div class="flex flex-col gap-2.5">
+                    <div class="flex flex-col gap-1">
+                        <label class="text-[10px] font-bold uppercase tracking-wider text-white/45">Extra Prompt Variants (Optional, 1 per line · or use {a|b|c} in main prompt)</label>
+                        <textarea id="cmp-variants" rows="3" placeholder="Optional extra prompt lines to run alongside your main prompt..." class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-primary/50 resize-none">${escapeHtml(state.compareVariantsText)}</textarea>
+                    </div>
+                    <label class="flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.03] border border-white/10 cursor-pointer">
+                        <span class="text-[11px] font-bold text-white/80">Lock shared seed across compared models</span>
+                        <input id="cmp-lock-seed" type="checkbox" ${state.compareLockSeed ? 'checked' : ''} class="w-4 h-4 accent-primary cursor-pointer">
+                    </label>
+                    <div class="flex items-center justify-between gap-2 pt-1 mt-auto">
+                        <div class="text-[11px] text-white/60">
+                            <strong class="text-white">${totalJobs} jobs</strong> (${modelCount} model${modelCount > 1 ? 's' : ''} × ${promptPreview.length} prompt${promptPreview.length > 1 ? 's' : ''}) · Est. <strong class="text-emerald-300">~${formatUsd(totalEstUsd)}</strong>
+                        </div>
+                        <button id="cmp-run-btn" type="button" class="px-4 py-2 rounded-xl bg-primary text-black font-black text-xs hover:brightness-110 transition-all">⚡ Queue Matrix (${totalJobs})</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        compareDrawer.querySelector('#cmp-close').onclick = () => { state.showCompare = false; syncComposerUI(); };
+        compareDrawer.querySelector('#cmp-model-search').oninput = (e) => {
+            state.compareSearch = e.target.value;
+            renderCompareDrawer();
+            const inp = compareDrawer.querySelector('#cmp-model-search');
+            if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        };
+        compareDrawer.querySelector('#cmp-variants').oninput = (e) => {
+            state.compareVariantsText = e.target.value;
+            // Refresh job count without losing textarea focus
+            const extra = state.compareVariantsText.split('\n').map((s) => s.trim()).filter(Boolean);
+            const cnt = expandPromptMatrix(state.prompt || 'Your prompt', extra).length * Math.max(1, state.compareModels.length);
+            const runBtn = compareDrawer.querySelector('#cmp-run-btn');
+            if (runBtn) runBtn.textContent = `⚡ Queue Matrix (${cnt})`;
+        };
+        compareDrawer.querySelector('#cmp-lock-seed').onchange = (e) => { state.compareLockSeed = e.target.checked; };
+
+        const toggleCompareModel = (composite) => {
+            const idx = state.compareModels.findIndex((m) => `${m.provider}:${m.id}` === composite);
+            if (idx >= 0) {
+                state.compareModels.splice(idx, 1);
+            } else {
+                if (state.compareModels.length >= 4) {
+                    alert('You can compare up to 4 models at once.');
+                    return;
+                }
+                const found = allModels.find((m) => `${m.provider}:${m.id}` === composite);
+                if (found) state.compareModels.push(found);
+            }
+            renderCompareDrawer();
+        };
+
+        compareDrawer.querySelectorAll('.cmp-rm').forEach((b) => {
+            b.onclick = () => toggleCompareModel(b.dataset.rmCmp);
+        });
+        compareDrawer.querySelectorAll('.cmp-pick-btn').forEach((b) => {
+            b.onclick = () => toggleCompareModel(b.dataset.toggleCmp);
+        });
+
+        compareDrawer.querySelector('#cmp-run-btn').onclick = async () => {
+            const models = state.compareModels.length > 0 ? state.compareModels : [getSelectedModelObj()].filter(Boolean);
+            const extra = state.compareVariantsText.split('\n').map((s) => s.trim()).filter(Boolean);
+            const prompts = expandPromptMatrix(state.prompt, extra);
+            if (!prompts.length) {
+                textarea.focus();
+                alert('Enter a prompt (with optional {a|b|c} wildcards) before running the Compare Matrix.');
+                return;
+            }
+            // Ensure API keys exist for all chosen non-local models
+            for (const m of models) {
+                if (m.provider !== 'local' && !getProviderMeta(m.provider).hasKey) {
+                    alert(`API key missing for ${getProviderMeta(m.provider).name}. Configure it in Settings first.`);
+                    document.body.appendChild(SettingsModal(null, 'api'));
+                    return;
+                }
+            }
+            const sharedSeed = state.compareLockSeed
+                ? (state.seed >= 0 ? state.seed : Math.floor(Math.random() * 999_999_999))
+                : -1;
+            const jobs = buildCompareJobs({ baseParams: {}, models, prompts, sharedSeed });
+            state.showCompare = false;
+            syncComposerUI();
+            for (const j of jobs) {
+                await triggerGenerate({
+                    provider: j.provider,
+                    model: j.model,
+                    modelName: j.modelName,
+                    mode: j.mode,
+                    prompt: j.prompt,
+                    seed: j.seed,
+                });
+            }
+        };
+    }
+
     function renderRefTray() {
         const countDot = addRefBtn.querySelector('#ref-count-dot');
         if (state.referenceImages.length === 0) {
@@ -705,6 +1115,50 @@ export function ImageStudio() {
             schedulePersist();
         };
         refTray.appendChild(toggleBtn);
+
+        // Smart Multi-Image Auto-Merge (Save Cost on Seedream 5.5, Kling, etc. — zero crop, ≤5000px JPG!)
+        if (state.referenceImages.length >= 2) {
+            const mergeToggle = document.createElement('button');
+            mergeToggle.id = 'df-automerge-toggle';
+            mergeToggle.type = 'button';
+            mergeToggle.title = 'Automatically combine multiple input images into 1 zero-crop JPEG (≤5000×5000px, auto-averaged sizes when differing widely) to save per-input-image fees!';
+            mergeToggle.className = `px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all ${
+                state.autoMergeRefs
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                    : 'bg-white/5 border-white/15 text-white/65 hover:text-emerald-200 hover:border-emerald-400/35'
+            }`;
+            mergeToggle.textContent = state.autoMergeRefs
+                ? `✓ Auto-Merge ${state.referenceImages.length}→1 JPG`
+                : `🧩 Merge ${state.referenceImages.length}→1 (Save Cost)`;
+            mergeToggle.onclick = () => {
+                state.autoMergeRefs = !state.autoMergeRefs;
+                syncComposerUI();
+                schedulePersist();
+            };
+            refTray.appendChild(mergeToggle);
+
+            const previewBtn = document.createElement('button');
+            previewBtn.id = 'df-preview-merge-btn';
+            previewBtn.type = 'button';
+            previewBtn.className = 'px-2 py-1 rounded-lg text-[10px] font-bold bg-white/5 hover:bg-white/15 border border-white/10 text-white/75 hover:text-white transition-all';
+            previewBtn.textContent = '👁 Preview Merge';
+            previewBtn.onclick = () => openMergePreviewModal(state.referenceImages);
+            refTray.appendChild(previewBtn);
+        }
+
+        // Quick-save current refs as an @ Element / Soul ID
+        const saveElBtn = document.createElement('button');
+        saveElBtn.type = 'button';
+        saveElBtn.className = 'px-2 py-1 rounded-lg text-[10px] font-bold bg-white/5 hover:bg-primary/15 border border-white/10 text-white/65 hover:text-primary transition-all';
+        saveElBtn.textContent = '@ Save as Element';
+        saveElBtn.onclick = () => openElementModal({
+            seedImages: state.referenceImages,
+            onSaved: (created) => {
+                if (created?.handle) insertElementHandle(created.handle);
+                syncComposerUI();
+            },
+        });
+        refTray.appendChild(saveElBtn);
 
         const clearAllBtn = document.createElement('button');
         clearAllBtn.type = 'button';
@@ -765,10 +1219,14 @@ export function ImageStudio() {
         // Drawers
         advancedDrawer.classList.toggle('hidden', !state.showAdvanced);
         toolsDrawer.classList.toggle('hidden', !state.showTools);
+        compareDrawer.classList.toggle('hidden', !state.showCompare);
         advBtn.classList.toggle('border-primary/50', state.showAdvanced);
         advBtn.classList.toggle('text-primary', state.showAdvanced);
         toolsBtn.classList.toggle('border-primary/50', state.showTools);
         toolsBtn.classList.toggle('text-primary', state.showTools);
+        compareBtn.classList.toggle('border-primary/50', state.showCompare);
+        compareBtn.classList.toggle('text-primary', state.showCompare);
+        if (state.showCompare) renderCompareDrawer();
 
         // Sync Advanced inputs
         const negEl = advancedDrawer.querySelector('#adv-neg-prompt');
@@ -807,13 +1265,38 @@ export function ImageStudio() {
             }`;
         });
 
+        renderElementsBar();
         renderRefTray();
         updateGenerateButtonLabel();
     }
 
     function updateGenerateButtonLabel() {
         const runningOrQueued = queueJobs.filter((j) => j.status === 'running' || j.status === 'queued').length;
-        const batchSuffix = state.batchCount > 1 ? ` (${state.batchCount}×)` : '';
+        const modelObj = getSelectedModelObj();
+        const elResolved = resolveElementsInPrompt(state.prompt);
+        const rawInputCount = (state.useReferences ? state.referenceImages.length : 0) + elResolved.elementImages.length;
+        const expandedPrompts = expandPromptMatrix(state.prompt);
+        const effectiveCount = Math.max(1, expandedPrompts.length) * state.batchCount;
+        const batchSuffix = effectiveCount > 1 ? ` (${effectiveCount}×)` : '';
+
+        const est = estimateGenerationCost({
+            provider: state.provider,
+            modelObj,
+            modelId: state.model,
+            mediaType: 'image',
+            batchCount: effectiveCount,
+            inputImageCount: rawInputCount,
+            mergedInput: state.autoMergeRefs && rawInputCount >= 2,
+            resolution: state.resolution,
+        });
+
+        if (costBadge) {
+            costBadge.innerHTML = `
+                <span class="text-[11px] font-mono font-bold text-white/70">${est.label}</span>
+                ${est.savedCost > 0 ? `<span class="text-[9px] font-black text-emerald-400">Merged · Saved ${formatUsd(est.savedCost)}</span>` : ''}
+            `;
+        }
+
         if (runningOrQueued > 0) {
             generateBtn.innerHTML = `<span>+ Queue${batchSuffix} ✨</span>`;
         } else {
@@ -1163,19 +1646,39 @@ export function ImageStudio() {
 
     // =========================================================================
     // GENERATION / BATCH QUEUING (NEVER BLOCKS COMPOSER!)
+    // Supports @ Elements / Soul IDs, {a|b|c} wildcards, and Smart Auto-Merge N->1 JPG
     // =========================================================================
-    function triggerGenerate(overrideParams = null) {
+    async function triggerGenerate(overrideParams = null) {
         const modelObj = getSelectedModelObj();
         const provider = overrideParams?.provider || state.provider;
         const model = overrideParams?.model || state.model;
         const modelName = overrideParams?.modelName || modelObj?.name || state.modelName;
         const mode = overrideParams?.mode || modelObj?.mode || state.mode;
         const rawPrompt = overrideParams ? overrideParams.prompt : state.prompt;
-        const style = overrideParams ? overrideParams.style : state.style;
-        const finalPrompt = buildStyledPrompt(rawPrompt, style);
-        const refs = overrideParams
-            ? (overrideParams.referenceImages || [])
+        const style = overrideParams ? (overrideParams.style ?? state.style) : state.style;
+
+        // 1. Resolve @ Elements / Soul IDs in prompt
+        const elResolved = resolveElementsInPrompt(rawPrompt);
+        const promptTemplates = overrideParams
+            ? [elResolved.expandedPrompt]
+            : (expandPromptMatrix(elResolved.expandedPrompt).length
+                ? expandPromptMatrix(elResolved.expandedPrompt)
+                : [elResolved.expandedPrompt]);
+
+        const baseRefs = overrideParams
+            ? (overrideParams.referenceImages || (state.useReferences ? state.referenceImages : []))
             : (state.useReferences ? state.referenceImages : []);
+
+        // Combine attached refs + any @ Element reference images (deduplicated)
+        const combinedRefs = [];
+        const seenRefUrls = new Set();
+        for (const r of [...baseRefs, ...elResolved.elementImages]) {
+            const u = r?.url || r;
+            if (u && !seenRefUrls.has(u)) {
+                seenRefUrls.add(u);
+                combinedRefs.push(typeof r === 'string' ? { url: r, thumbnail: r, name: 'ref' } : r);
+            }
+        }
 
         // Validate API key (unless Local or Custom authType === 'none')
         if (provider !== 'local') {
@@ -1186,44 +1689,79 @@ export function ImageStudio() {
             }
         }
 
-        if (mode === 'i2i' && refs.length === 0 && !finalPrompt) {
+        if (mode === 'i2i' && combinedRefs.length === 0 && !promptTemplates[0]) {
             alert('Please attach a reference image or enter a prompt.');
             return;
         }
-        if (mode !== 'i2i' && !finalPrompt) {
+        if (mode !== 'i2i' && !promptTemplates[0]) {
             textarea.focus();
             composerCard.classList.add('border-red-500/60');
             setTimeout(() => composerCard.classList.remove('border-red-500/60'), 1200);
             return;
         }
 
+        // 2. Smart Multi-Image Auto-Merge (N -> 1 zero-crop JPEG <= 5000x5000px to save API cost!)
+        let finalRefs = combinedRefs;
+        if (state.autoMergeRefs && combinedRefs.length >= 2) {
+            const prevHtml = generateBtn.innerHTML;
+            generateBtn.disabled = true;
+            generateBtn.innerHTML = `<span>🧩 Merging ${combinedRefs.length}→1 JPG...</span>`;
+            try {
+                const merged = await mergeReferenceImagesToJpeg(combinedRefs, { maxDimension: 5000, quality: 0.9 });
+                let uploadedUrl = merged.dataUrl;
+                if ((provider === 'muapi' || provider === 'wavespeed') && getProviderApiKey(provider)) {
+                    try {
+                        uploadedUrl = await uploadFileForProvider(provider, merged.file);
+                    } catch (upErr) {
+                        console.warn('[ImageStudio] Merged JPG upload fallback to data URL:', upErr.message);
+                    }
+                }
+                finalRefs = [{
+                    url: uploadedUrl,
+                    thumbnail: merged.dataUrl,
+                    name: merged.filename,
+                }];
+            } catch (mergeErr) {
+                console.warn('[ImageStudio] Auto-merge failed, falling back to separate images:', mergeErr.message);
+            } finally {
+                generateBtn.disabled = false;
+                generateBtn.innerHTML = prevHtml;
+            }
+        }
+
         const providerMeta = getProviderMeta(provider);
         const count = overrideParams ? 1 : state.batchCount;
+        const effectiveLora = state.lora || elResolved.lora || undefined;
+        const effectiveLoraWeight = state.lora ? state.loraWeight : (elResolved.loraWeight ?? state.loraWeight);
+        const effectiveMode = finalRefs.length > 0 && (mode === 'i2i' || modelObj?.supportsBoth) ? 'i2i' : mode;
 
-        imageQueue.enqueueBatch({
-            provider,
-            providerName: providerMeta.name,
-            model,
-            modelName,
-            mode: refs.length > 0 && (mode === 'i2i' || modelObj?.supportsBoth) ? 'i2i' : mode,
-            prompt: finalPrompt,
-            negative_prompt: overrideParams?.negativePrompt ?? state.negativePrompt,
-            aspect_ratio: overrideParams?.aspectRatio || state.aspectRatio,
-            resolution: overrideParams?.resolution ?? state.resolution,
-            seed: overrideParams?.seed ?? state.seed,
-            steps: overrideParams?.steps ?? state.steps,
-            guidance_scale: overrideParams?.guidanceScale ?? state.guidanceScale,
-            style,
-            width: state.customWidth || undefined,
-            height: state.customHeight || undefined,
-            reference_strength: state.referenceStrength,
-            lora: state.lora || undefined,
-            lora_weight: state.loraWeight,
-            enable_safety_checker: Boolean(state.enableSafetyChecker),
-            images_list: refs.map((r) => r.url || r).filter(Boolean),
-            image_url: refs[0]?.url || refs[0] || undefined,
-            referenceImages: refs.map((r) => ({ url: r.url || r, thumbnail: r.thumbnail || r.url || r, name: r.name || '' })),
-        }, count);
+        for (const expanded of promptTemplates) {
+            const finalPrompt = buildStyledPrompt(expanded, style);
+            imageQueue.enqueueBatch({
+                provider,
+                providerName: providerMeta.name,
+                model,
+                modelName,
+                mode: effectiveMode,
+                prompt: finalPrompt,
+                negative_prompt: overrideParams?.negativePrompt ?? state.negativePrompt,
+                aspect_ratio: overrideParams?.aspectRatio || state.aspectRatio,
+                resolution: overrideParams?.resolution ?? state.resolution,
+                seed: overrideParams?.seed ?? state.seed,
+                steps: overrideParams?.steps ?? state.steps,
+                guidance_scale: overrideParams?.guidanceScale ?? state.guidanceScale,
+                style,
+                width: state.customWidth || undefined,
+                height: state.customHeight || undefined,
+                reference_strength: state.referenceStrength,
+                lora: effectiveLora,
+                lora_weight: effectiveLoraWeight,
+                enable_safety_checker: Boolean(state.enableSafetyChecker),
+                images_list: finalRefs.map((r) => r.url || r).filter(Boolean),
+                image_url: finalRefs[0]?.url || finalRefs[0] || undefined,
+                referenceImages: finalRefs.map((r) => ({ url: r.url || r, thumbnail: r.thumbnail || r.url || r, name: r.name || '' })),
+            }, count);
+        }
 
         // Scroll gallery to top so user immediately sees their new shimmer cards!
         galleryScroll.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1436,6 +1974,7 @@ export function ImageStudio() {
                         <div class="flex items-center gap-1">
                             <button type="button" class="card-reuse px-2 py-1 rounded-lg bg-primary text-black text-[10px] font-black hover:brightness-110 transition-all" title="${t('gallery.reuseSettings')}">↻ Reuse</button>
                             <button type="button" class="card-ref px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold transition-all" title="${t('gallery.useAsReference')}">🖼 Ref</button>
+                            <button type="button" class="card-animate px-1.5 py-1 rounded-lg bg-purple-500/30 hover:bg-purple-500/55 text-purple-100 text-[10px] font-bold transition-all" title="Animate this image in Video Studio">🎬</button>
                         </div>
                         <div class="flex items-center gap-1">
                             ${item.localPath && isElectronStorageAvailable() ? '<button type="button" class="card-folder w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] flex items-center justify-center" title="Show in Folder">📂</button>' : ''}
@@ -1459,6 +1998,10 @@ export function ImageStudio() {
             card.querySelector('.card-ref').onclick = (e) => {
                 e.stopPropagation();
                 useGeneratedImageAsReference(item);
+            };
+            card.querySelector('.card-animate').onclick = (e) => {
+                e.stopPropagation();
+                requestAnimateInVideoStudio(item);
             };
             card.querySelector('.card-folder')?.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -1633,6 +2176,29 @@ export function ImageStudio() {
     };
 
     toolbar.querySelector('#gal-clear-failed').onclick = () => imageQueue.clearFailed();
+    toolbar.querySelector('#gal-cloud-sync-btn').onclick = async (e) => {
+        const btn = e.currentTarget;
+        const prev = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span>☁ Syncing...</span>';
+        try {
+            const allLocal = await listGalleryItems(null);
+            const res = await syncGalleryWithCloud(allLocal);
+            const merged = await mergeGalleryItems(res?.items || []);
+            galleryItems = await listGalleryItems('image');
+            renderGallery();
+            btn.innerHTML = `<span>✓ +${merged.added}</span>`;
+            setTimeout(() => { btn.innerHTML = prev; btn.disabled = false; }, 1800);
+        } catch (err) {
+            btn.innerHTML = prev;
+            btn.disabled = false;
+            if (/Configure/i.test(err.message)) {
+                document.body.appendChild(SettingsModal(() => refreshStorageStatusBadge(), 'cloud'));
+            } else {
+                alert(`Cloud gallery sync failed: ${err.message}`);
+            }
+        }
+    };
     toolbar.querySelector('#gal-autosave-btn').onclick = () => {
         document.body.appendChild(SettingsModal(() => refreshStorageStatusBadge(), isElectronStorageAvailable() ? 'storage' : 'cloud'));
     };
@@ -1672,6 +2238,14 @@ export function ImageStudio() {
     window.addEventListener('dreamfield:providers-updated', () => {
         refreshProviderFilterOptions();
         syncComposerUI();
+    });
+    window.addEventListener('dreamfield:elements-updated', () => {
+        renderElementsBar();
+        updateGenerateButtonLabel();
+    });
+    window.addEventListener('dreamfield:gallery-synced', async () => {
+        galleryItems = await listGalleryItems('image');
+        renderGallery();
     });
 
     // Initial hydration

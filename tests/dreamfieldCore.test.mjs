@@ -194,3 +194,120 @@ test('Mobile Web Crypto signS3RequestWeb matches Desktop Node signS3Request byte
     assert.equal(webSigned.headers['x-amz-content-sha256'], nodeSigned.headers['x-amz-content-sha256']);
     assert.equal(webSigned.headers.Authorization, nodeSigned.headers.Authorization);
 });
+
+test('imageMerger preserves original sizes when similar, averages sizes when disparate, and caps at 5000x5000', async () => {
+    const { computeSmartMergeLayout } = await import('../src/lib/imageMerger.js');
+
+    // 1. Similar sizes -> retain exact original pixel dimensions (zero crop)
+    const similar = computeSmartMergeLayout([
+        { width: 1024, height: 1024 },
+        { width: 1200, height: 900 },
+    ]);
+    assert.equal(similar.normalized, false);
+    assert.equal(similar.capped, false);
+    assert.equal(similar.placements[0].width, 1024);
+    assert.equal(similar.placements[0].height, 1024);
+    assert.equal(similar.placements[1].width, 1200);
+    assert.equal(similar.placements[1].height, 900);
+
+    // 2. Widely differing sizes -> largest scales DOWN, smallest scales UP toward average, aspect ratio intact
+    const disparate = computeSmartMergeLayout([
+        { width: 300, height: 400 },
+        { width: 2400, height: 1200 },
+    ]);
+    assert.equal(disparate.normalized, true);
+    assert.ok(disparate.placements[0].width > 300, 'Smallest image should scale UP toward average');
+    assert.ok(disparate.placements[1].width < 2400, 'Largest image should scale DOWN toward average');
+    const origRatio1 = 2400 / 1200;
+    const newRatio1 = disparate.placements[1].width / disparate.placements[1].height;
+    assert.ok(Math.abs(origRatio1 - newRatio1) < 0.05, 'Aspect ratio must be preserved with zero crop');
+
+    // 3. Exceeding 5000x5000 -> hard-capped to <= 5000 on both axes
+    const huge = computeSmartMergeLayout([
+        { width: 3500, height: 3500 },
+        { width: 3500, height: 3500 },
+        { width: 3500, height: 3500 },
+        { width: 3500, height: 3500 },
+    ]);
+    assert.equal(huge.capped, true);
+    assert.ok(huge.canvasWidth <= 5000);
+    assert.ok(huge.canvasHeight <= 5000);
+});
+
+test('elementsStore resolves @Handle tokens into trigger prompts, reference images, and LoRA', async () => {
+    const { resolveElementsInPrompt, sanitizeElementHandle } = await import('../src/lib/elementsStore.js');
+    assert.equal(sanitizeElementHandle('@Akira Cyber!'), 'Akira_Cyber');
+
+    const mockElements = [
+        {
+            id: 'el_1',
+            handle: 'Akira',
+            name: 'Akira',
+            triggerPrompt: 'young woman with silver bob hair and glowing cybernetic visor',
+            lora: 'https://example.com/akira.safetensors',
+            loraWeight: 0.85,
+            images: [{ url: 'https://cdn.example.com/akira.jpg', thumbnail: 'https://cdn.example.com/akira.jpg', name: 'akira' }],
+        },
+    ];
+    const resolved = resolveElementsInPrompt('cinematic close-up of @akira standing in Tokyo rain', mockElements);
+    assert.ok(resolved.expandedPrompt.includes('silver bob hair'));
+    assert.equal(resolved.elementImages.length, 1);
+    assert.equal(resolved.lora, 'https://example.com/akira.safetensors');
+    assert.equal(resolved.loraWeight, 0.85);
+});
+
+test('promptMatrix expands brace wildcards and builds shared-seed A-B compare jobs', async () => {
+    const { expandPromptMatrix, buildCompareJobs } = await import('../src/lib/promptMatrix.js');
+    const prompts = expandPromptMatrix('a {cyberpunk|watercolor} samurai in {rain|snow}');
+    assert.equal(prompts.length, 4);
+    assert.ok(prompts.includes('a cyberpunk samurai in rain'));
+    assert.ok(prompts.includes('a watercolor samurai in snow'));
+
+    const jobs = buildCompareJobs({
+        baseParams: { aspect_ratio: '16:9' },
+        models: [
+            { provider: 'siray', id: 'bytedance/seedream-5.5-t2i-spicy', name: 'Seedream 5.5' },
+            { provider: 'wavespeed', id: 'wavespeed-ai/z-image/turbo', name: 'Z-Image Turbo' },
+        ],
+        prompts,
+        sharedSeed: 12345,
+    });
+    assert.equal(jobs.length, 8);
+    assert.ok(jobs.every((j) => j.seed === 12345));
+});
+
+test('balanceAndCost estimates Seedream 5.5 per-input-image savings when Auto-Merge collapses 4->1', async () => {
+    const { estimateGenerationCost } = await import('../src/lib/balanceAndCost.js');
+    const unmerged = estimateGenerationCost({
+        provider: 'siray',
+        modelId: 'bytedance/seedream-5.5-i2i-spicy',
+        batchCount: 2,
+        inputImageCount: 4,
+        mergedInput: false,
+    });
+    const merged = estimateGenerationCost({
+        provider: 'siray',
+        modelId: 'bytedance/seedream-5.5-i2i-spicy',
+        batchCount: 2,
+        inputImageCount: 4,
+        mergedInput: true,
+    });
+    assert.ok(merged.totalCost < unmerged.totalCost);
+    assert.ok(merged.savedCost > 0.04, `Expected noticeable savings, got ${merged.savedCost}`);
+});
+
+test('cloudStorage mergeGalleryIndexArrays deduplicates by id and preserves cloudUrl/favorite', () => {
+    const { mergeGalleryIndexArrays } = require('../electron/lib/cloudStorage.js');
+    const merged = mergeGalleryIndexArrays(
+        [{ id: 'a1', url: 'https://img/1.png', favorite: true, timestamp: '2026-12-10T10:00:00Z' }],
+        [
+            { id: 'a1', url: 'https://img/1.png', cloudUrl: 'https://drive.google.com/file/d/abc/view', favorite: false, timestamp: '2026-12-10T10:00:00Z' },
+            { id: 'b2', url: 'https://img/2.png', cloudUrl: 'https://drive.google.com/file/d/def/view', timestamp: '2026-12-11T10:00:00Z' },
+        ]
+    );
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].id, 'b2'); // newest first
+    assert.equal(merged[1].id, 'a1');
+    assert.equal(merged[1].favorite, true);
+    assert.equal(merged[1].cloudUrl, 'https://drive.google.com/file/d/abc/view');
+});

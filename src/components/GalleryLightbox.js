@@ -2,6 +2,7 @@ import { downloadImage } from '../../packages/studio/src/utils/downloadImage.js'
 import { getProviderMeta } from '../lib/providers/index.js';
 import { isElectronStorageAvailable, isAnyCloudAvailable, manualCloudUpload } from '../lib/autoSaveService.js';
 import { shareMediaNatively } from '../lib/mobileCloudSync.js';
+import { requestAnimateInVideoStudio } from '../lib/galleryStore.js';
 
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -211,6 +212,11 @@ export function openGalleryLightbox({
                         <button id="lb-reuse-all" type="button" class="w-full py-2.5 rounded-xl bg-primary text-black font-black text-xs hover:brightness-110 transition-all flex items-center justify-center gap-1.5">
                             ↻ Reuse Prompt & All Settings
                         </button>
+                        ${!isVideo ? `
+                            <button id="lb-animate" type="button" class="w-full py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/35 text-purple-200 font-black text-[11px] transition-all flex items-center justify-center gap-1.5">
+                                🎬 Animate in Video Studio
+                            </button>
+                        ` : ''}
                         <div class="grid grid-cols-2 gap-2">
                             <button id="lb-reuse-prompt" type="button" class="py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-[11px] transition-all">
                                 Prompt Only
@@ -327,6 +333,11 @@ export function openGalleryLightbox({
         overlay.querySelector('#lb-reuse-all')?.addEventListener('click', () => {
             onReuseAll?.(item);
             close();
+        });
+
+        overlay.querySelector('#lb-animate')?.addEventListener('click', () => {
+            close();
+            requestAnimateInVideoStudio(item);
         });
 
         overlay.querySelector('#lb-reuse-prompt')?.addEventListener('click', () => {

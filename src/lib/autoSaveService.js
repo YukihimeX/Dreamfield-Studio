@@ -4,7 +4,7 @@
  * automatic upload to configured Cloud Storage (Google Drive, S3/R2, WebDAV, or Mirror Folder).
  */
 
-import { getMobileCloudConfig, uploadMobileCloud } from './mobileCloudSync.js';
+import { getMobileCloudConfig, uploadMobileCloud, syncMobileGalleryIndex } from './mobileCloudSync.js';
 
 let webDirectoryHandle = null;
 const WEB_AUTO_DOWNLOAD_KEY = 'dreamfield_web_auto_download';
@@ -170,4 +170,11 @@ export async function manualCloudUpload(entry) {
             provider: entry.provider,
         },
     });
+}
+
+export async function syncGalleryWithCloud(localItems = []) {
+    if (isElectronCloudAvailable() && window.dreamfield.cloud.syncGallery) {
+        return window.dreamfield.cloud.syncGallery({ items: localItems });
+    }
+    return syncMobileGalleryIndex(localItems);
 }
