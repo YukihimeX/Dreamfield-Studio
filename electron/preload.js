@@ -42,3 +42,33 @@ contextBridge.exposeInMainWorld('localAI', {
         return () => ipcRenderer.removeListener('local-ai:download-progress', listener);
     },
 });
+
+contextBridge.exposeInMainWorld('dreamfield', {
+    isElectron: true,
+    storage: {
+        getConfig: () => ipcRenderer.invoke('storage:get-config'),
+        setConfig: (partial) => ipcRenderer.invoke('storage:set-config', partial),
+        pickFolder: (opts) => ipcRenderer.invoke('storage:pick-folder', opts),
+        saveMedia: (payload) => ipcRenderer.invoke('storage:save-media', payload),
+        openFolder: (dirPath) => ipcRenderer.invoke('storage:open-folder', dirPath),
+        revealFile: (filePath) => ipcRenderer.invoke('storage:reveal-file', filePath),
+        fileExists: (filePath) => ipcRenderer.invoke('storage:file-exists', filePath),
+    },
+    cloud: {
+        getConfig: () => ipcRenderer.invoke('cloud:get-config'),
+        setConfig: (partial) => ipcRenderer.invoke('cloud:set-config', partial),
+        startGDriveAuth: (opts) => ipcRenderer.invoke('cloud:gdrive-auth', opts),
+        testConnection: (overrideCfg) => ipcRenderer.invoke('cloud:test', overrideCfg),
+        upload: (payload) => ipcRenderer.invoke('cloud:upload', payload),
+    },
+    http: {
+        request: (opts) => ipcRenderer.invoke('dreamfield:http-request', opts),
+        streamStart: (opts) => ipcRenderer.invoke('dreamfield:http-stream-start', opts),
+        streamAbort: (streamId) => ipcRenderer.invoke('dreamfield:http-stream-abort', streamId),
+        onStreamChunk: (callback) => {
+            const listener = (_, data) => callback(data);
+            ipcRenderer.on('dreamfield:http-stream-chunk', listener);
+            return () => ipcRenderer.removeListener('dreamfield:http-stream-chunk', listener);
+        },
+    },
+});

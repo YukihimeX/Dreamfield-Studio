@@ -1,1503 +1,542 @@
-import { muapi } from '../lib/muapi.js';
-import { t2vModels, getAspectRatiosForVideoModel, getDurationsForModel, getResolutionsForVideoModel, i2vModels, getAspectRatiosForI2VModel, getDurationsForI2VModel, getResolutionsForI2VModel, v2vModels } from '../lib/models.js';
-import { AuthModal } from './AuthModal.js';
-import { t, tf } from '../lib/i18n.js';
-import { createUploadPicker } from './UploadPicker.js';
-import { savePendingJob, removePendingJob, getPendingJobs } from '../lib/pendingJobs.js';
-import { localAI, isLocalAIAvailable } from '../lib/localInferenceClient.js';
-import { isWan2gpModelId, getLocalModelById, localT2VModels, localI2VModels } from '../lib/localModels.js';
-import { createHistoryMediaWithDownload } from '../lib/historyDom.mjs';
-import { createProviderFallbackTile, getProviderLogo, getProviderLogoAlt, getProviderFallbackText, handleProviderLogoError, shouldInvertProviderLogo } from '../lib/providerLogos.js';
+import {
+    getAllProviders,
+    getProviderMeta,
+    getUnifiedVideoModels,
+    uploadFileForProvider,
+    syncModelsForProvider,
+} from '../lib/providers/index.js';
+import { getProviderApiKey, getFavoriteModelKeys, toggleFavoriteModelKey } from '../lib/providers/providerStore.js';
+import {
+    listGalleryItems,
+    updateGalleryItem,
+    deleteGalleryItem,
+    saveComposerState,
+    loadComposerState,
+} from '../lib/galleryStore.js';
+import { videoQueue } from '../lib/generationQueue.js';
+import { isElectronStorageAvailable } from '../lib/autoSaveService.js';
+import { generateThumbnail } from '../lib/uploadHistory.js';
+import { downloadImage } from '../../packages/studio/src/utils/downloadImage.js';
+import { SettingsModal } from './SettingsModal.js';
+import { openGalleryLightbox } from './GalleryLightbox.js';
 
-// Promotes a wan2gp catalog entry (lib/localModels.js shape) into the
-// `inputs`-shaped descriptor the Video Studio dropdowns/controls expect.
-const adaptLocalToVideoEntry = (m) => ({
-    id: m.id,
-    name: m.name,
-    family: m.family,
-    provider: 'wan2gp',
-    inputs: {
-        prompt: { type: 'string', name: 'prompt', title: 'Prompt' },
-        aspect_ratio: { type: 'string', name: 'aspect_ratio', enum: m.aspectRatios || ['16:9', '1:1', '9:16'], default: (m.aspectRatios || ['16:9'])[0] },
-    },
-});
+const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-const formatBytes = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-
-// Progress label for a Wan2GP event ({ status, step, totalSteps, downloadedBytes, message }).
-const localProgressLabel = ({ status, step, totalSteps, downloadedBytes, message }) => {
-    if (status === 'downloading') return tf('video.localDownloading', formatBytes(downloadedBytes || 0));
-    if (status === 'loading') return t('video.localLoading');
-    if (status === 'encoding') return t('video.localEncoding');
-    if (status === 'generating' && totalSteps) return tf('video.localStep', step, totalSteps);
-    if (status === 'decoding') return t('video.localDecoding');
-    if (status === 'saving' || status === 'done') return t('video.localSaving');
-    return message || t('video.localStarting');
-};
-
+/**
+ * Dreamfield-Studio Video Studio:
+ * Higgsfield-style Video Gallery + Docked Non-Blocking Composer supporting
+ * Muapi, WaveSpeedAI, Siray.ai (HappyWan, Seedance 2.5, Kling 4.0), and Local Wan2GP,
+ * with concurrent batch queuing, non-destructive model swapping, start/end frames,
+ * and automatic local saving + cloud sync.
+ */
 export function VideoStudio() {
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col items-center justify-center bg-app-bg relative p-4 md:p-6 overflow-y-auto custom-scrollbar overflow-x-hidden';
+    container.className = 'w-full h-full flex flex-col bg-app-bg relative overflow-hidden';
 
-    // Cloud (Muapi) and local (Wan2GP) models live in separate lists; the
-    // "⚡ Local" toggle — shown only in the desktop app — picks which one the
-    // model dropdown and generation use.
-    const localT2V = isLocalAIAvailable() ? localT2VModels.map(adaptLocalToVideoEntry) : [];
-    const localI2V = isLocalAIAvailable() ? localI2VModels.map(adaptLocalToVideoEntry) : [];
-    const allT2V = t2vModels;
-    const allI2V = i2vModels;
-    let useLocalModel = false;
-    // id → { ready, unavailableReason, availabilityNote } from the Wan2GP engine
-    let localAvailability = new Map();
-    const t2vList = () => useLocalModel ? localT2V : allT2V;
-    const i2vList = () => useLocalModel ? localI2V : allI2V;
+    const initModels = getUnifiedVideoModels();
+    const saved = loadComposerState('video') || {};
+    const initModelObj =
+        initModels.find((m) => m.provider === saved.provider && m.id === saved.model) ||
+        initModels[0];
 
-    // --- State ---
-    const defaultModel = allT2V[0];
-    let selectedModel = defaultModel.id;
-    let selectedModelName = defaultModel.name;
-    let selectedAr = defaultModel.inputs?.aspect_ratio?.default || '16:9';
-    let selectedDuration = defaultModel.inputs?.duration?.default || 5;
-    let selectedResolution = defaultModel.inputs?.resolution?.default || '';
-    let selectedQuality = defaultModel.inputs?.quality?.default || '';
-    let selectedMode = '';
-    let selectedEffectName = '';
-    let lastGenerationId = null;
-    let lastGenerationModel = null;
-    let dropdownOpen = null;
-    let uploadedImageUrl = null;
-    let uploadedEndImageUrl = null; // optional end-frame for FLF i2v models
-    let imageMode = false; // false = t2v models, true = i2v models
-    let v2vMode = false;   // true = video-to-video tools mode
-    let uploadedVideoUrl = null;
-
-    const getCurrentModels = () => v2vMode ? v2vModels : (imageMode ? i2vList() : t2vList());
-    // Local Wan2GP entries don't live in the Muapi-derived helpers, so we
-    // resolve aspect ratios off the catalog when the selected id is local.
-    const getCurrentAspectRatios = (id) => {
-        const local = getLocalModelById(id);
-        if (local) return local.aspectRatios || ['16:9', '1:1', '9:16'];
-        return imageMode ? getAspectRatiosForI2VModel(id) : getAspectRatiosForVideoModel(id);
-    };
-    const getCurrentDurations = (id) => {
-        if (getLocalModelById(id)) return [];
-        return imageMode ? getDurationsForI2VModel(id) : getDurationsForModel(id);
-    };
-    const getCurrentResolutions = (id) => {
-        if (getLocalModelById(id)) return [];
-        return imageMode ? getResolutionsForI2VModel(id) : getResolutionsForVideoModel(id);
-    };
-    const getCurrentModes = (id) => getCurrentModels().find(m => m.id === id)?.inputs?.mode?.enum || [];
-    const getCurrentModel = () => getCurrentModels().find(m => m.id === selectedModel);
-    const isMotionControlV2V = () => v2vMode && !!getCurrentModel()?.imageField;
-    const getQualitiesForModel = (id) => {
-        const model = getCurrentModels().find(m => m.id === id);
-        return model?.inputs?.quality?.enum || [];
-    };
-    const getEffectNamesForModel = (id) => {
-        const model = getCurrentModels().find(m => m.id === id);
-        return model?.inputs?.name?.enum || [];
+    const state = {
+        prompt: saved.prompt || '',
+        provider: initModelObj?.provider || 'muapi',
+        model: initModelObj?.id || '',
+        modelName: initModelObj?.name || 'Video Model',
+        mode: initModelObj?.mode || 't2v',
+        aspectRatio: saved.aspectRatio || initModelObj?.aspectRatios?.[0] || '16:9',
+        duration: saved.duration || initModelObj?.durations?.[0] || 5,
+        resolution: saved.resolution || initModelObj?.resolutions?.[0] || '720p',
+        startFrame: saved.startFrame || null, // { url, thumbnail, name }
+        endFrame: saved.endFrame || null,
+        searchQuery: '',
+        onlyFavorites: false,
+        pickerProviderTab: 'all',
+        pickerModeFilter: 'all',
+        pickerSearch: '',
     };
 
-    // ==========================================
-    // 1. HERO SECTION
-    // ==========================================
-    const hero = document.createElement('div');
-    hero.className = 'flex flex-col items-center mb-10 md:mb-20 animate-fade-in-up transition-all duration-700';
-    hero.innerHTML = `
-        <div class="mb-10 relative group">
-             <div class="absolute inset-0 bg-primary/20 blur-[100px] rounded-full opacity-40 group-hover:opacity-70 transition-opacity duration-1000"></div>
-             <div class="relative w-24 h-24 md:w-32 md:h-32 bg-teal-900/40 rounded-3xl flex items-center justify-center border border-white/5 overflow-hidden">
-                <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" class="text-primary opacity-20 absolute -right-4 -bottom-4">
-                    <polygon points="23 7 16 12 23 17 23 7"/>
-                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
-                </svg>
-                <div class="w-16 h-16 bg-primary/10 rounded-2xl flex items-center justify-center border border-primary/20 shadow-glow relative z-10">
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="text-primary">
-                        <polygon points="23 7 16 12 23 17 23 7"/>
-                        <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
-                    </svg>
-                </div>
-                <div class="absolute top-4 right-4 text-primary animate-pulse">✨</div>
-             </div>
+    let galleryItems = [];
+    let queueJobs = videoQueue.getJobs();
+    let activePopover = null;
+
+    let persistTimer = null;
+    const schedulePersist = () => {
+        clearTimeout(persistTimer);
+        persistTimer = setTimeout(() => {
+            saveComposerState('video', {
+                prompt: state.prompt,
+                provider: state.provider,
+                model: state.model,
+                aspectRatio: state.aspectRatio,
+                duration: state.duration,
+                resolution: state.resolution,
+                startFrame: state.startFrame,
+                endFrame: state.endFrame,
+            });
+        }, 200);
+    };
+
+    const getSelectedModelObj = () => {
+        const list = getUnifiedVideoModels();
+        return list.find((m) => m.provider === state.provider && m.id === state.model && m.mode === state.mode)
+            || list.find((m) => m.provider === state.provider && m.id === state.model)
+            || list[0];
+    };
+
+    const selectModel = (modelObj) => {
+        if (!modelObj) return;
+        state.provider = modelObj.provider;
+        state.model = modelObj.id;
+        state.modelName = modelObj.name;
+        state.mode = modelObj.mode || 't2v';
+
+        const ars = modelObj.aspectRatios?.length ? modelObj.aspectRatios : ['16:9', '9:16', '1:1'];
+        if (!ars.includes(state.aspectRatio)) state.aspectRatio = ars[0];
+
+        const durs = modelObj.durations || [];
+        if (durs.length && !durs.includes(Number(state.duration))) state.duration = durs[0];
+
+        const resList = modelObj.resolutions || [];
+        if (resList.length && !resList.includes(state.resolution)) state.resolution = resList[0];
+
+        syncUI();
+        schedulePersist();
+    };
+
+    // ── Top Toolbar ───────────────────────────────────────────────────────────
+    const toolbar = document.createElement('div');
+    toolbar.className = 'w-full px-4 md:px-6 py-2.5 border-b border-white/10 bg-[#09090e]/90 backdrop-blur-xl flex flex-wrap items-center justify-between gap-3 shrink-0 z-20';
+    toolbar.innerHTML = `
+        <div class="flex items-center gap-3">
+            <h2 class="text-sm font-black tracking-wide text-white flex items-center gap-2">
+                <span>Video Gallery</span>
+                <span id="vgal-count" class="px-2 py-0.5 rounded-full bg-white/10 text-[11px] font-bold text-white/70">0</span>
+            </h2>
+            <div id="vgal-queue-badge" class="hidden items-center gap-2 px-2.5 py-1 rounded-full bg-primary/15 border border-primary/30 text-[11px] font-bold text-primary">
+                <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+                <span id="vgal-queue-label"></span>
+            </div>
+            <button id="vgal-clear-failed" type="button" class="hidden text-[11px] font-bold text-red-300 px-2 py-1 rounded-lg bg-red-500/15 border border-red-500/30">Clear failed</button>
         </div>
-        <h1 class="text-2xl sm:text-4xl md:text-7xl font-black text-white tracking-widest uppercase mb-4 selection:bg-primary selection:text-black text-center px-4">${t('video.title')}</h1>
-        <p class="text-secondary text-sm font-medium tracking-wide opacity-60">${t('video.subtitle')}</p>
+        <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 bg-white/5 border border-white/10 focus-within:border-primary/50 rounded-xl px-3 py-1.5 w-48 sm:w-64">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-white/40 shrink-0"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input id="vgal-search" type="text" placeholder="Search video prompts & models..." class="bg-transparent border-none text-xs text-white placeholder:text-white/35 focus:outline-none w-full">
+            </div>
+            <button id="vgal-fav" type="button" class="px-2.5 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-xs font-bold text-white/65">★</button>
+        </div>
     `;
-    container.appendChild(hero);
+    container.appendChild(toolbar);
 
-    // ==========================================
-    // 2. PROMPT BAR
-    // ==========================================
-    const promptWrapper = document.createElement('div');
-    promptWrapper.className = 'w-full max-w-4xl relative z-40 animate-fade-in-up';
-    promptWrapper.style.animationDelay = '0.2s';
+    // ── Main Scrollable Video Gallery ─────────────────────────────────────────
+    const galleryScroll = document.createElement('div');
+    galleryScroll.className = 'flex-1 overflow-y-auto custom-scrollbar px-4 md:px-6 py-5 pb-8';
 
-    const bar = document.createElement('div');
-    bar.className = 'w-full bg-[#111]/90 backdrop-blur-xl border border-white/10 rounded-[1.5rem] md:rounded-[2.5rem] p-3 md:p-5 flex flex-col gap-3 md:gap-5 shadow-3xl';
+    const galleryGrid = document.createElement('div');
+    galleryGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4';
+    galleryScroll.appendChild(galleryGrid);
 
-    const topRow = document.createElement('div');
-    topRow.className = 'flex items-start gap-5 px-2';
+    const emptyState = document.createElement('div');
+    emptyState.className = 'w-full max-w-2xl mx-auto py-16 flex flex-col items-center text-center gap-4';
+    emptyState.innerHTML = `
+        <div class="w-20 h-20 rounded-3xl bg-gradient-to-br from-purple-500/20 to-cyan-500/20 border border-white/10 flex items-center justify-center text-primary">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+        </div>
+        <h1 class="text-2xl md:text-4xl font-black text-white">Dreamfield Video Studio</h1>
+        <p class="text-sm text-white/50 max-w-lg">Queue videos across Muapi, WaveSpeedAI, Siray.ai (HappyWan, Seedance 2.5, Kling 4.0) or Local Wan2GP — swap models without losing prompts or frames.</p>
+    `;
+    galleryScroll.appendChild(emptyState);
+    container.appendChild(galleryScroll);
 
-    // --- Image Upload Picker (Image-to-Video) ---
-    const picker = createUploadPicker({
-        anchorContainer: container,
-        onSelect: ({ url }) => {
-            uploadedImageUrl = url;
-            // Motion-control v2v: image is a second input alongside the video, not a mode switch
-            if (isMotionControlV2V()) {
-                textarea.disabled = false;
-                textarea.placeholder = uploadedVideoUrl
-                    ? (getCurrentModel()?.promptRequired ? 'Describe the motion' : 'Describe the motion (optional)')
-                    : 'Now upload a reference video using the 🎥 button';
-                return;
-            }
-            // Clear video mode if active
-            if (v2vMode) {
-                uploadedVideoUrl = null;
-                v2vMode = false;
-                showVideoIcon();
-            }
-            if (!imageMode) {
-                imageMode = true;
-                const currentT2V = t2vList().find(m => m.id === selectedModel);
-                const sibling = currentT2V?.family
-                    ? i2vList().find(m => m.family === currentT2V.family)
-                    : null;
-                const target = sibling || i2vList()[0];
-                selectedModel = target.id;
-                selectedModelName = target.name;
-                document.getElementById('v-model-btn-label').textContent = selectedModelName;
-                updateControlsForModel(selectedModel);
-            }
-            textarea.placeholder = 'Describe the motion or effect (optional)';
-            textarea.disabled = false;
-        },
-        onClear: () => {
-            uploadedImageUrl = null;
-            // Motion-control v2v: keep the model selection; just lose the image
-            if (isMotionControlV2V()) return;
-            imageMode = false;
-            // Clearing the start frame invalidates any selected end frame.
-            uploadedEndImageUrl = null;
-            endPicker?.reset();
-            selectedModel = t2vList()[0].id;
-            selectedModelName = t2vList()[0].name;
-            document.getElementById('v-model-btn-label').textContent = selectedModelName;
-            updateControlsForModel(selectedModel);
-            textarea.placeholder = t('video.placeholder');
-            textarea.disabled = false;
-        },
-        // Local mode keeps the start frame on disk for Wan2GP; otherwise fall
-        // back to the Muapi-hosted upload.
-        uploadFn: (file) => useLocalModel ? localAI.uploadFileToWan2gp(file) : muapi.uploadFile(file),
-        requireApiKey: () => !useLocalModel,
-    });
-    topRow.appendChild(picker.trigger);
-    container.appendChild(picker.panel);
+    // ── Popover ───────────────────────────────────────────────────────────────
+    const popover = document.createElement('div');
+    popover.className = 'fixed z-[90] hidden glass rounded-2xl border border-white/15 shadow-4xl p-3';
+    container.appendChild(popover);
+    const closePopover = () => { popover.classList.add('hidden'); activePopover = null; };
+    popover.addEventListener('click', (e) => e.stopPropagation());
+    window.addEventListener('click', closePopover);
 
-    // --- End-Frame Upload Picker (FLF i2v models — kling/veo/seedance/etc.) ---
-    // Shown only when imageMode is on AND the selected i2v model declares a
-    // `lastImageField` in its catalog entry. Reuses the same UploadPicker UI;
-    // a corner badge differentiates it from the start-frame picker.
-    const endPicker = createUploadPicker({
-        anchorContainer: container,
-        onSelect: ({ url }) => { uploadedEndImageUrl = url; },
-        onClear: () => { uploadedEndImageUrl = null; },
-        uploadFn: (file) => useLocalModel ? localAI.uploadFileToWan2gp(file) : muapi.uploadFile(file),
-        requireApiKey: () => !useLocalModel,
-    });
-    endPicker.trigger.title = 'End frame (optional)';
-    // Visual marker: small "L" badge in the corner so users can tell the two
-    // pickers apart at a glance. The wrapper keeps it from interfering with
-    // UploadPicker's own thumbnail/spinner state swapping.
-    const endBadge = document.createElement('div');
-    endBadge.className = 'absolute top-0.5 left-0.5 px-1 h-4 bg-white/20 rounded-md flex items-center justify-center pointer-events-none';
-    endBadge.innerHTML = '<span class="text-[8px] font-black text-white leading-none">END</span>';
-    endPicker.trigger.appendChild(endBadge);
-    endPicker.trigger.classList.add('hidden'); // start hidden until updateEndFrameVisibility flips it on
-    topRow.appendChild(endPicker.trigger);
-    container.appendChild(endPicker.panel);
+    // ── Docked Bottom Composer ────────────────────────────────────────────────
+    const composerDock = document.createElement('div');
+    composerDock.className = 'w-full px-3 md:px-6 pb-3 pt-2 bg-gradient-to-t from-[#050508] via-[#050508]/95 to-transparent shrink-0 z-30';
 
-    const updateEndFrameVisibility = () => {
-        const model = getCurrentModel();
-        const supports = imageMode && !!model?.lastImageField;
-        if (supports) {
-            endPicker.trigger.classList.remove('hidden');
-            endPicker.trigger.classList.add('flex');
-        } else {
-            endPicker.trigger.classList.add('hidden');
-            endPicker.trigger.classList.remove('flex');
-            // Drop any stale end-frame selection when leaving FLF-capable state
-            if (uploadedEndImageUrl) {
-                uploadedEndImageUrl = null;
-                endPicker.reset();
-            }
-        }
-    };
+    const card = document.createElement('div');
+    card.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-3 md:p-4 shadow-4xl flex flex-col gap-3';
 
-    // --- Video Upload Picker (Video-to-Video) ---
-    const videoFileInput = document.createElement('input');
-    videoFileInput.type = 'file';
-    videoFileInput.accept = 'video/*';
-    videoFileInput.className = 'hidden';
+    const startInput = document.createElement('input');
+    startInput.type = 'file';
+    startInput.accept = 'image/*';
+    startInput.className = 'hidden';
 
-    const videoPickerBtn = document.createElement('button');
-    videoPickerBtn.type = 'button';
-    videoPickerBtn.title = 'Upload video to remove watermark';
-    videoPickerBtn.className = 'w-10 h-10 shrink-0 rounded-xl border transition-all flex items-center justify-center relative overflow-hidden mt-1.5 bg-white/5 border-white/10 hover:bg-white/10 hover:border-primary/40 group';
+    const endInput = document.createElement('input');
+    endInput.type = 'file';
+    endInput.accept = 'image/*';
+    endInput.className = 'hidden';
 
-    const videoIconEl = document.createElement('div');
-    videoIconEl.className = 'flex items-center justify-center w-full h-full';
-    videoIconEl.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-muted group-hover:text-primary transition-colors"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`;
+    const frameTray = document.createElement('div');
+    frameTray.className = 'hidden items-center gap-2 pb-2 border-b border-white/10';
+    card.appendChild(frameTray);
+    card.appendChild(startInput);
+    card.appendChild(endInput);
 
-    const videoSpinnerEl = document.createElement('div');
-    videoSpinnerEl.className = 'hidden items-center justify-center w-full h-full';
-    videoSpinnerEl.innerHTML = `<span class="animate-spin text-primary text-sm">◌</span>`;
+    const inputRow = document.createElement('div');
+    inputRow.className = 'flex items-start gap-2.5';
 
-    const videoReadyEl = document.createElement('div');
-    videoReadyEl.className = 'hidden items-center justify-center w-full h-full';
-    videoReadyEl.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-primary"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/><polyline points="7 10 10 13 15 8" stroke="#22d3ee" stroke-width="2.5"/></svg>`;
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'px-2.5 h-10 shrink-0 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-white/70 hover:text-primary transition-all';
+    startBtn.textContent = '+ Frame';
+    startBtn.title = 'Attach Start Frame (Image-to-Video)';
+    startBtn.onclick = () => startInput.click();
 
-    videoPickerBtn.appendChild(videoFileInput);
-    videoPickerBtn.appendChild(videoIconEl);
-    videoPickerBtn.appendChild(videoSpinnerEl);
-    videoPickerBtn.appendChild(videoReadyEl);
-
-    const showVideoIcon = () => {
-        videoIconEl.classList.replace('hidden', 'flex');
-        videoSpinnerEl.classList.add('hidden'); videoSpinnerEl.classList.remove('flex');
-        videoReadyEl.classList.add('hidden'); videoReadyEl.classList.remove('flex');
-        videoPickerBtn.classList.remove('border-primary/60');
-        videoPickerBtn.classList.add('border-white/10');
-        videoPickerBtn.title = 'Upload video to remove watermark';
-    };
-
-    const showVideoSpinner = () => {
-        videoIconEl.classList.add('hidden'); videoIconEl.classList.remove('flex');
-        videoSpinnerEl.classList.replace('hidden', 'flex');
-        videoReadyEl.classList.add('hidden'); videoReadyEl.classList.remove('flex');
-    };
-
-    const showVideoReady = (filename) => {
-        videoIconEl.classList.add('hidden'); videoIconEl.classList.remove('flex');
-        videoSpinnerEl.classList.add('hidden'); videoSpinnerEl.classList.remove('flex');
-        videoReadyEl.classList.replace('hidden', 'flex');
-        videoPickerBtn.classList.remove('border-white/10');
-        videoPickerBtn.classList.add('border-primary/60');
-        videoPickerBtn.title = `${filename} — click to clear`;
-    };
-
-    const clearVideoUpload = () => {
-        uploadedVideoUrl = null;
-        showVideoIcon();
-        // Motion-control v2v: keep the model and image; user can re-upload a video
-        if (isMotionControlV2V()) {
-            textarea.placeholder = 'Upload a reference video using the 🎥 button';
-            return;
-        }
-        v2vMode = false;
-        selectedModel = t2vList()[0].id;
-        selectedModelName = t2vList()[0].name;
-        document.getElementById('v-model-btn-label').textContent = selectedModelName;
-        updateControlsForModel(selectedModel);
-        textarea.placeholder = 'Describe the video you want to create';
-        textarea.disabled = false;
-    };
-
-    videoPickerBtn.onclick = (e) => {
-        e.stopPropagation();
-        if (uploadedVideoUrl) {
-            clearVideoUpload();
-        } else {
-            videoFileInput.click();
-        }
-    };
-
-    videoFileInput.onchange = async (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-
-        const apiKey = localStorage.getItem('muapi_key');
-        if (!apiKey) {
-            AuthModal(() => videoFileInput.click());
-            return;
-        }
-
-        showVideoSpinner();
-        try {
-            const url = await muapi.uploadFile(file);
-            uploadedVideoUrl = url;
-            showVideoReady(file.name);
-
-            // If a motion-control v2v model is already selected, keep it and the image upload
-            if (isMotionControlV2V()) {
-                textarea.disabled = false;
-                textarea.placeholder = uploadedImageUrl
-                    ? (getCurrentModel()?.promptRequired ? 'Describe the motion' : 'Describe the motion (optional)')
-                    : 'Now upload a reference image using the 🖼 button';
-            } else {
-                // Default v2v flow (e.g. watermark remover) — auto-pick the first v2v model
-                if (imageMode) {
-                    picker.reset();
-                    uploadedImageUrl = null;
-                    imageMode = false;
-                }
-                v2vMode = true;
-                selectedModel = v2vModels[0].id;
-                selectedModelName = v2vModels[0].name;
-                document.getElementById('v-model-btn-label').textContent = selectedModelName;
-                updateControlsForModel(selectedModel);
-                textarea.placeholder = 'Video ready — click Generate to remove watermark';
-                textarea.disabled = true;
-            }
-        } catch (err) {
-            console.error('[VideoStudio] Video upload failed:', err);
-            showVideoIcon();
-            alert(`Video upload failed: ${err.message}`);
-        }
-        videoFileInput.value = '';
-    };
-
-    topRow.appendChild(videoPickerBtn);
+    const endBtn = document.createElement('button');
+    endBtn.type = 'button';
+    endBtn.className = 'px-2.5 h-10 shrink-0 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-white/60 hover:text-primary transition-all';
+    endBtn.textContent = '+ End';
+    endBtn.title = 'Attach Optional End Frame';
+    endBtn.onclick = () => endInput.click();
 
     const textarea = document.createElement('textarea');
-    textarea.placeholder = 'Describe the video you want to create';
-    textarea.className = 'flex-1 bg-transparent border-none text-white text-base md:text-xl placeholder:text-muted focus:outline-none resize-none pt-2.5 leading-relaxed min-h-[40px] max-h-[150px] md:max-h-[250px] overflow-y-auto custom-scrollbar';
-    textarea.rows = 1;
-    textarea.oninput = () => {
-        textarea.style.height = 'auto';
-        const maxHeight = window.innerWidth < 768 ? 150 : 250;
-        textarea.style.height = Math.min(textarea.scrollHeight, maxHeight) + 'px';
-    };
+    textarea.rows = 2;
+    textarea.value = state.prompt;
+    textarea.placeholder = 'Describe your video motion, camera movement, lighting... (Ctrl+Enter to queue)';
+    textarea.className = 'flex-1 bg-transparent border-none text-white text-sm md:text-base placeholder:text-white/35 focus:outline-none resize-none leading-relaxed min-h-[44px] max-h-[140px] py-1';
+    textarea.oninput = () => { state.prompt = textarea.value; schedulePersist(); };
+    textarea.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); triggerGenerate(); } };
 
-    topRow.appendChild(textarea);
-    bar.appendChild(topRow);
+    inputRow.appendChild(startBtn);
+    inputRow.appendChild(endBtn);
+    inputRow.appendChild(textarea);
+    card.appendChild(inputRow);
 
-    // Extend mode banner (shown when extend model is active, not editable by user)
-    const extendBanner = document.createElement('div');
-    extendBanner.className = 'hidden items-center gap-2 px-4 py-2 mx-2 mt-2 bg-primary/10 border border-primary/20 rounded-xl text-xs text-primary';
-    extendBanner.innerHTML = `
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-        <span>Extending previous Seedance 2.0 generation — add an optional prompt to guide the continuation</span>
-    `;
-    bar.appendChild(extendBanner);
+    const controlsRow = document.createElement('div');
+    controlsRow.className = 'flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10';
 
-    // Bottom Row: Controls
-    const bottomRow = document.createElement('div');
-    bottomRow.className = 'flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 px-2 pt-4 border-t border-white/5';
+    const leftControls = document.createElement('div');
+    leftControls.className = 'flex items-center gap-1.5 flex-wrap';
 
-    const controlsLeft = document.createElement('div');
-    controlsLeft.className = 'flex items-center gap-1.5 md:gap-2.5 relative overflow-x-auto no-scrollbar pb-1 md:pb-0';
+    const modelBtn = document.createElement('button');
+    modelBtn.type = 'button';
+    modelBtn.className = 'flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-primary/40 text-xs font-bold text-white max-w-[260px]';
+    modelBtn.innerHTML = `<span id="v-prov-badge" class="px-1.5 py-0.5 rounded text-[9px] font-black text-black uppercase">MU</span><span id="v-model-label" class="truncate"></span><span id="v-mode-badge" class="text-[9px] font-black px-1 py-0.5 rounded bg-white/10 text-white/65 uppercase">T2V</span>`;
 
-    const createControlBtn = (icon, label, id, tooltip) => {
-        const btn = document.createElement('button');
-        btn.id = id;
-        btn.className = 'flex items-center gap-1.5 md:gap-2.5 px-3 md:px-4 py-2 md:py-2.5 bg-white/5 hover:bg-white/10 rounded-xl md:rounded-2xl transition-all border border-white/5 group whitespace-nowrap';
-        if (tooltip) btn.setAttribute('data-tooltip', tooltip);
-        btn.innerHTML = `
-            ${icon}
-            <span id="${id}-label" class="text-xs font-bold text-white group-hover:text-primary transition-colors">${label}</span>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" class="opacity-20 group-hover:opacity-100 transition-opacity"><path d="M6 9l6 6 6-6"/></svg>
-        `;
-        return btn;
-    };
+    const arSelect = document.createElement('select');
+    arSelect.className = 'bg-[#14141e] border border-white/10 rounded-xl px-2.5 py-2 text-xs font-bold text-white cursor-pointer';
+    arSelect.onchange = (e) => { state.aspectRatio = e.target.value; schedulePersist(); };
 
-    const modelBtn = createControlBtn(`
-        <div class="w-5 h-5 bg-primary rounded-md flex items-center justify-center shadow-lg shadow-primary/20">
-            <span class="text-[10px] font-black text-black">V</span>
-        </div>
-    `, selectedModelName, 'v-model-btn', 'Select AI video model');
+    const durSelect = document.createElement('select');
+    durSelect.className = 'bg-[#14141e] border border-white/10 rounded-xl px-2.5 py-2 text-xs font-bold text-white cursor-pointer';
+    durSelect.onchange = (e) => { state.duration = Number(e.target.value); schedulePersist(); };
 
-    const arBtn = createControlBtn(`
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-60 text-secondary"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>
-    `, selectedAr, 'v-ar-btn', 'Change aspect ratio');
+    const resSelect = document.createElement('select');
+    resSelect.className = 'bg-[#14141e] border border-white/10 rounded-xl px-2.5 py-2 text-xs font-bold text-white cursor-pointer';
+    resSelect.onchange = (e) => { state.resolution = e.target.value; schedulePersist(); };
 
-    const durationBtn = createControlBtn(`
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-60 text-secondary"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-    `, `${selectedDuration}s`, 'v-duration-btn', 'Set video duration');
-
-    const resolutionBtn = createControlBtn(`
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-60 text-secondary"><path d="M6 2L3 6v15a2 2 0 002 2h14a2 2 0 002-2V6l-3-4H6z"/></svg>
-    `, selectedResolution || '720p', 'v-resolution-btn', 'Set output resolution');
-
-    const qualityBtn = createControlBtn(`
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-60 text-secondary"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-    `, selectedQuality || 'basic', 'v-quality-btn', 'Set output quality');
-
-    const modeBtn = createControlBtn(`
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-60 text-secondary"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-    `, selectedMode || 'normal', 'v-mode-btn');
-
-    const effectNameBtn = createControlBtn(`
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-60 text-secondary"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6L12 2z"/></svg>
-    `, 'Effect', 'v-effect-btn', 'Select effect type');
-
-    // Local / API source toggle (only shown in Electron) — same pattern as Image Studio.
-    const refreshLocalAvailability = async () => {
-        try {
-            const models = await localAI.listModels();
-            localAvailability = new Map(models.filter(m => m.provider === 'wan2gp').map(m => [m.id, m]));
-        } catch (err) {
-            console.warn('[VideoStudio] Could not read Wan2GP status:', err);
-        }
-    };
-    if (isLocalAIAvailable()) {
-        const localToggleBtn = document.createElement('button');
-        localToggleBtn.id = 'v-local-toggle-btn';
-        const updateLocalToggleStyle = () => {
-            localToggleBtn.className = useLocalModel
-                ? 'flex items-center gap-1.5 px-3 py-2 rounded-xl transition-all border text-xs font-bold whitespace-nowrap bg-primary/20 border-primary/40 text-primary'
-                : 'flex items-center gap-1.5 px-3 py-2 rounded-xl transition-all border text-xs font-bold whitespace-nowrap bg-white/5 border-white/5 text-white/60 hover:bg-white/10';
-            localToggleBtn.textContent = useLocalModel ? t('image.local') : t('image.api');
-        };
-        updateLocalToggleStyle();
-        localToggleBtn.onclick = async (e) => {
-            e.stopPropagation();
-            useLocalModel = !useLocalModel;
-            updateLocalToggleStyle();
-            // Uploads and video tools belong to one source — start clean after switching.
-            if (v2vMode) {
-                v2vMode = false;
-                uploadedVideoUrl = null;
-                showVideoIcon();
-                textarea.disabled = false;
-            }
-            if (imageMode) {
-                picker.reset();
-                uploadedImageUrl = null;
-                imageMode = false;
-            }
-            videoPickerBtn.classList.toggle('hidden', useLocalModel);
-            if (useLocalModel) await refreshLocalAvailability();
-            const list = getCurrentModels();
-            const target = (useLocalModel && list.find(m => localAvailability.get(m.id)?.ready)) || list[0];
-            selectedModel = target.id;
-            selectedModelName = target.name;
-            document.getElementById('v-model-btn-label').textContent = selectedModelName;
-            updateControlsForModel(selectedModel);
-            textarea.placeholder = t('video.placeholder');
-        };
-        controlsLeft.appendChild(localToggleBtn);
-    }
-
-    controlsLeft.appendChild(modelBtn);
-    controlsLeft.appendChild(arBtn);
-    controlsLeft.appendChild(durationBtn);
-    controlsLeft.appendChild(resolutionBtn);
-    controlsLeft.appendChild(qualityBtn);
-    controlsLeft.appendChild(effectNameBtn);
-
-    // Advanced options toggle button
-    const advancedBtn = createControlBtn(`
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="opacity-60 text-secondary"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 001.82-.33 1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-1.82.33A1.65 1.65 0 0019.4 9a1.65 1.65 0 00-1.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-    `, 'Advanced', 'v-advanced-btn', 'Show advanced options');
-    controlsLeft.appendChild(advancedBtn);
-
-    // Initial visibility (t2v mode)
-    const initDurations = getDurationsForModel(defaultModel.id);
-    durationBtn.style.display = initDurations.length > 0 ? 'flex' : 'none';
-    const initResolutions = getResolutionsForVideoModel(defaultModel.id);
-    resolutionBtn.style.display = initResolutions.length > 0 ? 'flex' : 'none';
-    qualityBtn.style.display = 'none';
-    modeBtn.style.display = getCurrentModes(defaultModel.id).length > 0 ? 'flex' : 'none';
-    effectNameBtn.style.display = 'none';
+    leftControls.appendChild(modelBtn);
+    leftControls.appendChild(arSelect);
+    leftControls.appendChild(durSelect);
+    leftControls.appendChild(resSelect);
 
     const generateBtn = document.createElement('button');
-    generateBtn.className = 'bg-primary text-black px-6 md:px-8 py-3 md:py-3.5 rounded-xl md:rounded-[1.5rem] font-black text-sm md:text-base hover:shadow-glow hover:scale-105 active:scale-95 transition-all flex items-center justify-center gap-2.5 w-full sm:w-auto shadow-lg';
-    generateBtn.setAttribute('data-tooltip', 'Generate AI video from prompt');
-    generateBtn.innerHTML = t('common.generate');
+    generateBtn.type = 'button';
+    generateBtn.className = 'bg-primary text-black px-5 py-2.5 rounded-xl font-black text-xs md:text-sm hover:brightness-110 active:scale-95 transition-all ml-auto';
+    generateBtn.textContent = 'Generate Video ✨';
+    generateBtn.onclick = () => triggerGenerate();
 
-    bottomRow.appendChild(controlsLeft);
-    bottomRow.appendChild(generateBtn);
-    bar.appendChild(bottomRow);
-    promptWrapper.appendChild(bar);
-    container.appendChild(promptWrapper);
+    controlsRow.appendChild(leftControls);
+    controlsRow.appendChild(generateBtn);
+    card.appendChild(controlsRow);
+    composerDock.appendChild(card);
+    container.appendChild(composerDock);
 
-    // Local generation progress + error panel (hidden until a local run starts)
-    const localPanel = document.createElement('div');
-    localPanel.id = 'v-local-panel';
-    localPanel.className = 'w-full max-w-4xl mt-4 hidden flex-col gap-2 relative z-30';
-    localPanel.innerHTML = `
-        <div class="v-local-progress flex flex-col gap-2">
-            <div class="flex items-center justify-between gap-3">
-                <span class="v-local-label text-xs font-bold text-white/60 truncate">${t('video.localStarting')}</span>
-                <span class="v-local-pct text-xs font-bold text-primary shrink-0">0%</span>
-            </div>
-            <div class="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                <div class="v-local-fill h-full bg-primary transition-all duration-300" style="width:0%"></div>
-            </div>
-            <div class="flex justify-end">
-                <button class="v-local-cancel text-xs text-red-400 hover:text-red-300 transition-colors">${t('common.cancel')}</button>
-            </div>
-        </div>
-        <div class="v-local-error hidden flex-col gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/20">
-            <div class="flex items-center justify-between gap-3">
-                <span class="v-local-error-title text-xs font-bold text-red-300"></span>
-                <button class="v-local-error-close text-xs text-white/50 hover:text-white">✕</button>
-            </div>
-            <pre class="v-local-error-log text-[10px] leading-relaxed text-white/60 whitespace-pre-wrap break-words max-h-48 overflow-y-auto custom-scrollbar"></pre>
-        </div>
-    `;
-    container.appendChild(localPanel);
-    const localProgressEl = localPanel.querySelector('.v-local-progress');
-    const localErrorEl = localPanel.querySelector('.v-local-error');
-    const showLocalPanel = (part) => {
-        localPanel.classList.remove('hidden');
-        localPanel.classList.add('flex');
-        localProgressEl.classList.toggle('hidden', part !== 'progress');
-        localErrorEl.classList.toggle('hidden', part !== 'error');
-        localErrorEl.classList.toggle('flex', part === 'error');
-    };
-    const hideLocalPanel = () => {
-        localPanel.classList.add('hidden');
-        localPanel.classList.remove('flex');
-    };
-    const setLocalProgress = (event) => {
-        const pct = Math.round((event.progress ?? 0) * 100);
-        localPanel.querySelector('.v-local-label').textContent = localProgressLabel(event);
-        localPanel.querySelector('.v-local-pct').textContent = `${pct}%`;
-        localPanel.querySelector('.v-local-fill').style.width = `${pct}%`;
-    };
-    // First line is the reason; the rest (if any) is the Wan2GP log tail.
-    const showLocalError = (message) => {
-        const [title, ...rest] = String(message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '').split('\n');
-        localPanel.querySelector('.v-local-error-title').textContent = title;
-        localPanel.querySelector('.v-local-error-log').textContent = rest.join('\n').trim();
-        showLocalPanel('error');
-    };
-    localPanel.querySelector('.v-local-cancel').onclick = () => localAI.cancelGeneration();
-    localPanel.querySelector('.v-local-error-close').onclick = hideLocalPanel;
+    async function handleFrameUpload(file, slot) {
+        if (!file) return;
+        const thumb = await generateThumbnail(file);
+        let url;
+        try {
+            if ((state.provider === 'muapi' || state.provider === 'wavespeed') && getProviderApiKey(state.provider)) {
+                url = await uploadFileForProvider(state.provider, file);
+            } else {
+                url = await uploadFileForProvider('siray', file);
+            }
+        } catch (_) {
+            url = await uploadFileForProvider('siray', file);
+        }
+        if (slot === 'start') {
+            state.startFrame = { url, thumbnail: thumb, name: file.name };
+            const cur = getSelectedModelObj();
+            if (cur?.mode === 't2v') {
+                const i2v = getUnifiedVideoModels({ providerFilter: state.provider }).find((m) => m.mode === 'i2v');
+                if (i2v) selectModel(i2v);
+            }
+        } else {
+            state.endFrame = { url, thumbnail: thumb, name: file.name };
+        }
+        syncUI();
+        schedulePersist();
+    }
 
-    // ==========================================
-    // 3. DROPDOWNS
-    // ==========================================
-    const dropdown = document.createElement('div');
-    dropdown.className = 'absolute bottom-[102%] left-2 z-50 transition-all opacity-0 pointer-events-none scale-95 origin-bottom-left glass rounded-3xl p-3 translate-y-2 w-[calc(100vw-3rem)] max-w-xs shadow-4xl border border-white/10 flex flex-col';
+    startInput.onchange = (e) => { handleFrameUpload(e.target.files?.[0], 'start'); startInput.value = ''; };
+    endInput.onchange = (e) => { handleFrameUpload(e.target.files?.[0], 'end'); endInput.value = ''; };
 
-    const updateControlsForModel = (modelId) => {
-        const model = getCurrentModels().find(m => m.id === modelId);
-
-        // End-frame picker visibility depends on imageMode + model.lastImageField.
-        updateEndFrameVisibility();
-
-        // In v2v mode, hide all parameter controls — no prompt/AR/duration/etc needed
-        if (v2vMode) {
-            arBtn.style.display = 'none';
-            durationBtn.style.display = 'none';
-            resolutionBtn.style.display = 'none';
-            qualityBtn.style.display = 'none';
-            modeBtn.style.display = 'none';
-            effectNameBtn.style.display = 'none';
-            extendBanner.classList.add('hidden');
-            extendBanner.classList.remove('flex');
+    function renderFrameTray() {
+        if (!state.startFrame && !state.endFrame) {
+            frameTray.classList.add('hidden');
+            frameTray.classList.remove('flex');
             return;
         }
+        frameTray.classList.remove('hidden');
+        frameTray.classList.add('flex');
+        frameTray.innerHTML = '';
+        [['Start', state.startFrame, () => { state.startFrame = null; }], ['End', state.endFrame, () => { state.endFrame = null; }]].forEach(([lbl, f, clearFn]) => {
+            if (!f) return;
+            const chip = document.createElement('div');
+            chip.className = 'flex items-center gap-2 pr-2 rounded-xl bg-white/5 border border-white/10 overflow-hidden';
+            chip.innerHTML = `<img src="${escapeHtml(f.thumbnail || f.url)}" class="w-10 h-10 object-cover"><span class="text-[10px] font-bold text-white/80">${lbl} Frame</span><button type="button" class="rm text-white/40 hover:text-red-300 text-xs font-black">✕</button>`;
+            chip.querySelector('.rm').onclick = () => { clearFn(); syncUI(); schedulePersist(); };
+            frameTray.appendChild(chip);
+        });
+    }
 
-        // Aspect ratio
-        const availableArs = getCurrentAspectRatios(modelId);
-        if (availableArs.length > 0) {
-            selectedAr = availableArs[0];
-            document.getElementById('v-ar-btn-label').textContent = selectedAr;
-            arBtn.style.display = 'flex';
-        } else {
-            arBtn.style.display = 'none';
+    function syncUI() {
+        const m = getSelectedModelObj();
+        const pMeta = getProviderMeta(state.provider);
+        modelBtn.querySelector('#v-prov-badge').textContent = pMeta.badge;
+        modelBtn.querySelector('#v-prov-badge').style.background = pMeta.color;
+        modelBtn.querySelector('#v-model-label').textContent = m?.name || state.modelName;
+        modelBtn.querySelector('#v-mode-badge').textContent = (m?.mode || state.mode).toUpperCase();
+
+        const ars = m?.aspectRatios?.length ? m.aspectRatios : ['16:9', '9:16', '1:1'];
+        arSelect.innerHTML = ars.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+        arSelect.value = ars.includes(state.aspectRatio) ? state.aspectRatio : ars[0];
+
+        const durs = m?.durations || [];
+        durSelect.classList.toggle('hidden', durs.length === 0);
+        if (durs.length) {
+            durSelect.innerHTML = durs.map((d) => `<option value="${d}">${d}s</option>`).join('');
+            durSelect.value = String(durs.includes(Number(state.duration)) ? state.duration : durs[0]);
         }
 
-        // Duration
-        const durations = getCurrentDurations(modelId);
-        if (durations.length > 0) {
-            selectedDuration = durations[0];
-            document.getElementById('v-duration-btn-label').textContent = `${selectedDuration}s`;
-            durationBtn.style.display = 'flex';
-        } else {
-            durationBtn.style.display = 'none';
+        const resList = m?.resolutions || [];
+        resSelect.classList.toggle('hidden', resList.length === 0);
+        if (resList.length) {
+            resSelect.innerHTML = resList.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('');
+            resSelect.value = resList.includes(state.resolution) ? state.resolution : resList[0];
         }
 
-        // Resolution
-        const resolutions = getCurrentResolutions(modelId);
-        if (resolutions.length > 0) {
-            selectedResolution = resolutions[0];
-            document.getElementById('v-resolution-btn-label').textContent = selectedResolution;
-            resolutionBtn.style.display = 'flex';
-        } else {
-            resolutionBtn.style.display = 'none';
-        }
+        renderFrameTray();
+        const active = queueJobs.filter((j) => j.status === 'running' || j.status === 'queued').length;
+        generateBtn.textContent = active > 0 ? '+ Queue Video ✨' : 'Generate Video ✨';
+    }
 
-        // Quality
-        const qualities = getQualitiesForModel(modelId);
-        if (qualities.length > 0) {
-            selectedQuality = model?.inputs?.quality?.default || qualities[0];
-            document.getElementById('v-quality-btn-label').textContent = selectedQuality;
-            qualityBtn.style.display = 'flex';
-        } else {
-            selectedQuality = '';
-            qualityBtn.style.display = 'none';
-        }
+    // Model Picker Popover
+    modelBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (activePopover === 'model') { closePopover(); return; }
+        activePopover = 'model';
+        const providers = getAllProviders().filter((p) => !p.isCustom);
+        popover.innerHTML = `
+            <div class="flex flex-col gap-2.5 max-h-[60vh]">
+                <div class="flex items-center gap-2">
+                    <input id="vmp-search" type="text" placeholder="Search video models (HappyWan, Seedance, Kling, Wan, Veo)..." value="${escapeHtml(state.pickerSearch)}" class="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-primary/60">
+                    <button id="vmp-sync" type="button" class="px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-primary">↻ Sync</button>
+                </div>
+                <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    <button type="button" data-p="all" class="vmp-tab px-2.5 py-1 rounded-lg text-[11px] font-bold">All</button>
+                    ${providers.map((p) => `<button type="button" data-p="${escapeHtml(p.id)}" class="vmp-tab px-2.5 py-1 rounded-lg text-[11px] font-bold">${escapeHtml(p.name)}</button>`).join('')}
+                </div>
+                <div id="vmp-list" class="overflow-y-auto custom-scrollbar flex flex-col gap-1 max-h-[40vh]"></div>
+            </div>
+        `;
+        const rect = modelBtn.getBoundingClientRect();
+        const maxW = Math.min(480, window.innerWidth - 24);
+        popover.style.width = `${maxW}px`;
+        popover.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - maxW - 12))}px`;
+        popover.style.bottom = `${window.innerHeight - rect.top + 10}px`;
+        popover.classList.remove('hidden');
 
-        // Mode
-        const modes = getCurrentModes(modelId);
-        if (modes.length > 0) {
-            selectedMode = model?.inputs?.mode?.default || modes[0];
-            document.getElementById('v-mode-btn-label').textContent = selectedMode;
-            modeBtn.style.display = 'flex';
-        } else {
-            selectedMode = '';
-            modeBtn.style.display = 'none';
-        }
+        const renderList = () => {
+            const favs = getFavoriteModelKeys();
+            const q = state.pickerSearch.trim().toLowerCase();
+            let list = getUnifiedVideoModels({ providerFilter: state.pickerProviderTab });
+            if (q) list = list.filter((m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || m.providerName.toLowerCase().includes(q));
+            list.sort((a, b) => (favs.has(b.key) ? 1 : 0) - (favs.has(a.key) ? 1 : 0));
 
-        // Effect name (ai-video-effects / motion-controls)
-        const effectNames = getEffectNamesForModel(modelId);
-        if (effectNames.length > 0) {
-            selectedEffectName = model?.inputs?.name?.default || effectNames[0];
-            document.getElementById('v-effect-btn-label').textContent = selectedEffectName;
-            effectNameBtn.style.display = 'flex';
-        } else {
-            selectedEffectName = '';
-            effectNameBtn.style.display = 'none';
-        }
-
-        // Extend banner (extend model only)
-        if (model?.requiresRequestId) {
-            extendBanner.classList.remove('hidden');
-            extendBanner.classList.add('flex');
-        } else {
-            extendBanner.classList.add('hidden');
-            extendBanner.classList.remove('flex');
-        }
-    };
-    const failedProviderLogos = new Set();
-    const showDropdown = (type, anchorBtn) => {
-        dropdown.innerHTML = '';
-        dropdown.classList.remove('opacity-0', 'pointer-events-none');
-        dropdown.classList.add('opacity-100', 'pointer-events-auto');
-
-        if (type === 'model') {
-            dropdown.classList.add('w-[calc(100vw-3rem)]', 'max-w-xs');
-            dropdown.classList.remove('max-w-[240px]', 'max-w-[200px]');
-            dropdown.innerHTML = `
-                <div class="flex flex-col h-full max-h-[70vh]">
-                    <div class="px-2 pb-3 mb-2 border-b border-white/5 shrink-0">
-                        <div class="flex items-center gap-3 bg-white/5 rounded-xl px-4 py-2.5 border border-white/5 focus-within:border-primary/50 transition-colors">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="text-muted"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-                            <input type="text" id="v-model-search" placeholder="${t('common.searchModels')}" class="bg-transparent border-none text-xs text-white focus:ring-0 w-full p-0">
+            const el = popover.querySelector('#vmp-list');
+            el.innerHTML = '';
+            list.slice(0, 120).forEach((m) => {
+                const pMeta = getProviderMeta(m.provider);
+                const isSel = m.provider === state.provider && m.id === state.model;
+                const isFav = favs.has(m.key);
+                const row = document.createElement('div');
+                row.className = `flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer border ${isSel ? 'bg-primary/15 border-primary/40' : 'bg-white/[0.02] hover:bg-white/[0.07] border-transparent'}`;
+                row.innerHTML = `
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="px-1.5 py-0.5 rounded text-[9px] font-black text-black" style="background:${pMeta.color}">${escapeHtml(pMeta.badge)}</span>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5"><span class="text-xs font-bold text-white truncate">${escapeHtml(m.name)}</span><span class="text-[9px] px-1 rounded bg-white/10 text-white/60 uppercase">${escapeHtml(m.mode)}</span></div>
+                            <div class="text-[10px] text-white/35 font-mono truncate">${escapeHtml(m.id)}</div>
                         </div>
                     </div>
-                    <div class="text-[10px] font-bold text-secondary uppercase tracking-widest px-3 py-2 shrink-0">${useLocalModel ? t('video.localModels') : 'Video models'}</div>
-                    <div id="v-model-list-container" class="flex flex-col gap-1.5 overflow-y-auto custom-scrollbar pr-1 pb-2"></div>
+                    <button type="button" class="vfav text-xs ${isFav ? 'text-amber-300' : 'text-white/25'}">${isFav ? '★' : '☆'}</button>
+                `;
+                row.querySelector('.vfav').onclick = (ev) => { ev.stopPropagation(); toggleFavoriteModelKey(m.key); renderList(); };
+                row.onclick = () => { selectModel(m); closePopover(); };
+                el.appendChild(row);
+            });
+        };
+
+        const syncTabs = () => {
+            popover.querySelectorAll('.vmp-tab').forEach((b) => {
+                b.className = `vmp-tab px-2.5 py-1 rounded-lg text-[11px] font-bold ${b.dataset.p === state.pickerProviderTab ? 'bg-white/15 text-white' : 'bg-white/5 text-white/55'}`;
+            });
+        };
+        popover.querySelectorAll('.vmp-tab').forEach((b) => {
+            b.onclick = () => { state.pickerProviderTab = b.dataset.p; syncTabs(); renderList(); };
+        });
+        popover.querySelector('#vmp-search').oninput = (ev) => { state.pickerSearch = ev.target.value; renderList(); };
+        popover.querySelector('#vmp-sync').onclick = async (ev) => {
+            const target = state.pickerProviderTab !== 'all' ? state.pickerProviderTab : state.provider;
+            if (!['wavespeed', 'siray'].includes(target)) { alert('Choose WaveSpeedAI or Siray.ai tab to sync models.'); return; }
+            ev.target.textContent = '...';
+            try { await syncModelsForProvider(target); renderList(); } catch (err) { alert(err.message); }
+            ev.target.textContent = '↻ Sync';
+        };
+        syncTabs();
+        renderList();
+    };
+
+    function triggerGenerate(override = null) {
+        const m = getSelectedModelObj();
+        const provider = override?.provider || state.provider;
+        if (provider !== 'local' && !getProviderMeta(provider).hasKey) {
+            document.body.appendChild(SettingsModal(null, 'api'));
+            return;
+        }
+        const prompt = (override ? override.prompt : state.prompt).trim();
+        const startUrl = override?.image_url || state.startFrame?.url;
+        if (!prompt && !startUrl) { textarea.focus(); return; }
+
+        videoQueue.enqueueBatch({
+            provider,
+            providerName: getProviderMeta(provider).name,
+            model: override?.model || state.model,
+            modelName: override?.modelName || m?.name || state.modelName,
+            mode: startUrl ? 'i2v' : (m?.mode || 't2v'),
+            prompt,
+            aspect_ratio: override?.aspectRatio || state.aspectRatio,
+            duration: override?.duration || state.duration,
+            resolution: override?.resolution || state.resolution,
+            image_url: startUrl || undefined,
+            last_image: state.endFrame?.url || undefined,
+        }, 1);
+    }
+
+    function renderGallery() {
+        const q = state.searchQuery.trim().toLowerCase();
+        const filtered = galleryItems.filter((it) => {
+            if (state.onlyFavorites && !it.favorite) return false;
+            if (q && !`${it.prompt} ${it.modelName} ${it.providerName}`.toLowerCase().includes(q)) return false;
+            return true;
+        });
+
+        const running = queueJobs.filter((j) => j.status === 'running').length;
+        const queued = queueJobs.filter((j) => j.status === 'queued').length;
+        const failed = queueJobs.filter((j) => j.status === 'failed').length;
+
+        toolbar.querySelector('#vgal-count').textContent = String(filtered.length);
+        const qb = toolbar.querySelector('#vgal-queue-badge');
+        qb.classList.toggle('hidden', running + queued === 0);
+        qb.classList.toggle('flex', running + queued > 0);
+        toolbar.querySelector('#vgal-queue-label').textContent = queued > 0 ? `${running} running · ${queued} queued` : `${running} rendering`;
+        toolbar.querySelector('#vgal-clear-failed').classList.toggle('hidden', failed === 0);
+
+        const hasAny = queueJobs.length > 0 || filtered.length > 0;
+        emptyState.classList.toggle('hidden', hasAny);
+        galleryGrid.innerHTML = '';
+
+        queueJobs.forEach((job) => {
+            const pMeta = getProviderMeta(job.params.provider);
+            const isFailed = job.status === 'failed';
+            const el = document.createElement('div');
+            el.className = `aspect-video rounded-2xl border p-4 flex flex-col justify-between ${isFailed ? 'bg-red-950/30 border-red-500/40' : 'bg-[#11111a] border-primary/35'}`;
+            el.innerHTML = `
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-white truncate"><span class="px-1.5 py-0.5 rounded text-[9px] text-black mr-1.5" style="background:${pMeta.color}">${escapeHtml(pMeta.badge)}</span>${escapeHtml(job.params.modelName)}</span>
+                    <button type="button" class="vcancel text-xs text-white/60 hover:text-red-300">✕</button>
+                </div>
+                <div class="text-center my-auto">
+                    ${isFailed
+                        ? `<div class="text-xs text-red-200 line-clamp-2">${escapeHtml(job.error)}</div><button type="button" class="vretry mt-2 px-3 py-1 rounded-lg bg-white/10 text-xs font-bold text-white">↻ Retry</button>`
+                        : `<div class="w-8 h-8 mx-auto rounded-full border-2 border-primary/30 border-t-primary animate-spin mb-2"></div><div class="text-xs font-bold text-white">${escapeHtml(job.statusMessage || 'Rendering...')}</div>`
+                    }
+                </div>
+                <div class="text-[10px] text-white/45 truncate">${escapeHtml(job.params.prompt || '(Image-to-Video)')}</div>
+            `;
+            el.querySelector('.vcancel').onclick = () => isFailed ? videoQueue.dismissJob(job.id) : videoQueue.cancelJob(job.id);
+            el.querySelector('.vretry')?.addEventListener('click', () => videoQueue.retryJob(job.id));
+            galleryGrid.appendChild(el);
+        });
+
+        filtered.forEach((item, idx) => {
+            const pMeta = getProviderMeta(item.provider);
+            const src = item.fileUrl || item.url;
+            const el = document.createElement('div');
+            el.className = 'group relative aspect-video rounded-2xl overflow-hidden bg-black border border-white/10 hover:border-primary/50 cursor-pointer';
+            el.innerHTML = `
+                <video src="${escapeHtml(src)}" muted loop playsinline class="w-full h-full object-cover"></video>
+                <div class="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none">
+                    <span class="px-2 py-0.5 rounded-lg bg-black/70 text-[10px] font-bold text-white/90 border border-white/10 truncate max-w-[70%]"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1" style="background:${pMeta.color}"></span>${escapeHtml(item.modelName || item.model)}</span>
+                    <button type="button" class="vfav pointer-events-auto w-6 h-6 rounded-lg bg-black/70 text-xs ${item.favorite ? 'text-amber-300' : 'text-white/40'}">${item.favorite ? '★' : '☆'}</button>
+                </div>
+                <div class="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/95 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-between gap-2">
+                    <button type="button" class="vreuse px-2.5 py-1 rounded-lg bg-primary text-black text-[10px] font-black">↻ Reuse</button>
+                    <div class="flex items-center gap-1">
+                        ${item.localPath && isElectronStorageAvailable() ? '<button type="button" class="vfolder px-2 py-1 rounded-lg bg-white/15 text-white text-[10px]">📂</button>' : ''}
+                        <button type="button" class="vdl px-2 py-1 rounded-lg bg-white/15 text-white text-[10px]">↓</button>
+                        <button type="button" class="vdel px-2 py-1 rounded-lg bg-red-500/30 text-red-200 text-[10px]">🗑</button>
+                    </div>
                 </div>
             `;
-            const list = dropdown.querySelector('#v-model-list-container');
-
-            const makeModelItem = (m, isV2V = false) => {
-                const item = document.createElement('div');
-                // Local Wan2GP models carry the engine's verdict; unavailable ones stay visible with the reason.
-                const local = m.provider === 'wan2gp' ? localAvailability.get(m.id) : null;
-                const unavailable = local && !local.ready;
-                item.className = `flex items-center justify-between p-3.5 rounded-2xl transition-all border border-transparent ${unavailable ? 'opacity-50 cursor-not-allowed' : 'hover:bg-white/5 cursor-pointer hover:border-white/5'} ${selectedModel === m.id ? 'bg-white/5 border-white/5' : ''}`;
-                const iconColor = isV2V ? 'bg-orange-500/10 text-orange-400' : m.id.includes('kling') ? 'bg-blue-500/10 text-blue-400' : m.id.includes('veo') ? 'bg-purple-500/10 text-purple-400' : m.id.includes('sora') ? 'bg-rose-500/10 text-rose-400' : 'bg-primary/10 text-primary';
-                const localNote = unavailable
-                    ? `<span class="v-local-reason text-[9px] text-yellow-400/80 leading-snug">${escapeHtml(local.unavailableReason)}</span>`
-                    : local?.availabilityNote ? `<span class="text-[9px] text-muted leading-snug">${escapeHtml(local.availabilityNote)}</span>` : '';
-                const fallbackText = getProviderFallbackText(m);
-                const fallbackClasses = `w-10 h-10 ${iconColor} border border-white/5 rounded-xl flex items-center justify-center font-black text-sm shadow-inner uppercase`;
-                const fallbackMarkup = `<div data-provider-fallback class="${fallbackClasses}">${fallbackText}</div>`;
-                const configuredProviderLogo = getProviderLogo(m.provider);
-                const providerLogo = configuredProviderLogo && !failedProviderLogos.has(configuredProviderLogo)
-                    ? configuredProviderLogo
-                    : null;
-                const logoMarkup = providerLogo
-                    ? `<div class="w-10 h-10 rounded-xl border border-white/5 overflow-hidden shrink-0 flex items-center justify-center bg-white/[0.02]"><img data-provider-logo src="${providerLogo}" alt="${getProviderLogoAlt(m)}" loading="lazy" class="w-full h-full object-contain p-1 ${shouldInvertProviderLogo(m.provider) ? 'invert' : ''}"></div>`
-                    : fallbackMarkup;
-                item.innerHTML = `
-                    <div class="flex items-center gap-3.5 min-w-0">
-                         ${m.provider === 'wan2gp' ? `<div class="w-10 h-10 shrink-0 ${iconColor} border border-white/5 rounded-xl flex items-center justify-center font-black text-sm shadow-inner uppercase">⚡</div>` : logoMarkup}
-                         <div class="flex flex-col gap-0.5 min-w-0">
-                            <span class="text-xs font-bold text-white tracking-tight">${m.name}</span>
-                            ${isV2V ? `<span class="text-[9px] text-orange-400/70">${m.imageField ? 'Upload a video and image' : 'Upload a video to use'}</span>` : ''}
-                            ${localNote}
-                         </div>
-                    </div>
-                    ${selectedModel === m.id ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
-                `;
-                const logoImage = item.querySelector('[data-provider-logo]');
-                logoImage?.addEventListener('error', () => {
-                    const fallback = createProviderFallbackTile(document, fallbackClasses, fallbackText);
-                    handleProviderLogoError({
-                        image: logoImage,
-                        failedProviderLogos,
-                        providerLogo,
-                        fallback,
-                    });
-                }, { once: true });
-                item.onclick = (e) => {
-                    e.stopPropagation();
-                    if (unavailable) return;
-                    if (isV2V) {
-                        // Switch to v2v mode
-                        v2vMode = true;
-                        imageMode = false;
-                        const isMC = !!m.imageField;
-                        if (!isMC) {
-                            // Single-input v2v (watermark remover etc.) — drop any image
-                            picker.reset();
-                            uploadedImageUrl = null;
-                        }
-                        selectedModel = m.id;
-                        selectedModelName = m.name;
-                        document.getElementById('v-model-btn-label').textContent = selectedModelName;
-                        updateControlsForModel(selectedModel);
-                        if (isMC) {
-                            textarea.placeholder = m.promptRequired
-                                ? 'Upload a reference video and image, then describe the motion'
-                                : 'Upload a reference video and image, then describe the motion (optional)';
-                            textarea.disabled = false;
-                        } else {
-                            textarea.placeholder = 'Upload a video using the 🎥 button, then click Generate';
-                            textarea.disabled = true;
-                        }
-                    } else {
-                        // Leaving v2v mode if was in it
-                        if (v2vMode) {
-                            v2vMode = false;
-                            uploadedVideoUrl = null;
-                            showVideoIcon();
-                            textarea.disabled = false;
-                        }
-                        selectedModel = m.id;
-                        selectedModelName = m.name;
-                        document.getElementById('v-model-btn-label').textContent = selectedModelName;
-                        updateControlsForModel(selectedModel);
-                        textarea.placeholder = imageMode ? 'Describe the motion or effect (optional)' : 'Describe the video you want to create';
-                    }
-                    closeDropdown();
-                };
-                return item;
+            const vid = el.querySelector('video');
+            el.onmouseenter = () => vid.play().catch(() => {});
+            el.onmouseleave = () => { vid.pause(); vid.currentTime = 0; };
+            el.querySelector('.vfav').onclick = async (e) => { e.stopPropagation(); item.favorite = !item.favorite; await updateGalleryItem(item.id, { favorite: item.favorite }); renderGallery(); };
+            el.querySelector('.vreuse').onclick = (e) => {
+                e.stopPropagation();
+                state.prompt = item.prompt || '';
+                textarea.value = state.prompt;
+                const found = getUnifiedVideoModels().find((m) => m.provider === item.provider && m.id === item.model);
+                if (found) selectModel(found);
+                else syncUI();
             };
-
-            const renderModels = (filter = '') => {
-                list.innerHTML = '';
-                const lf = filter.toLowerCase();
-
-                // Regular generation models (always t2v or i2v, never v2v)
-                const generationModels = imageMode ? i2vList() : t2vList();
-                const filteredMain = generationModels
-                    .filter(m => m.name.toLowerCase().includes(lf) || m.id.toLowerCase().includes(lf));
-                filteredMain.forEach(m => list.appendChild(makeModelItem(m, false)));
-
-                // Video Tools section (cloud-only)
-                const filteredV2V = useLocalModel ? [] : v2vModels.filter(m => m.name.toLowerCase().includes(lf) || m.id.toLowerCase().includes(lf));
-                if (filteredV2V.length > 0) {
-                    const sectionLabel = document.createElement('div');
-                    sectionLabel.className = 'text-[10px] font-bold text-orange-400/70 uppercase tracking-widest px-3 py-2 mt-1 border-t border-white/5';
-                    sectionLabel.textContent = t('video.videoTools');
-                    list.appendChild(sectionLabel);
-                    filteredV2V.forEach(m => list.appendChild(makeModelItem(m, true)));
-                }
-            };
-
-            renderModels();
-            const searchInput = dropdown.querySelector('#v-model-search');
-            searchInput.onclick = (e) => e.stopPropagation();
-            searchInput.oninput = (e) => renderModels(e.target.value);
-            // Settings may have changed since the toggle — re-read Wan2GP availability.
-            if (useLocalModel) {
-                refreshLocalAvailability().then(() => { if (dropdownOpen === 'model') renderModels(searchInput.value); });
-            }
-
-        } else if (type === 'ar') {
-            dropdown.classList.add('max-w-[240px]');
-            dropdown.innerHTML = `<div class="text-[10px] font-bold text-muted uppercase tracking-widest px-3 py-2 border-b border-white/5 mb-2">Aspect Ratio</div>`;
-            const list = document.createElement('div');
-            list.className = 'flex flex-col gap-1';
-            const availableArs = getCurrentAspectRatios(selectedModel);
-            availableArs.forEach(r => {
-                const item = document.createElement('div');
-                item.className = 'flex items-center justify-between p-3.5 hover:bg-white/5 rounded-2xl cursor-pointer transition-all group';
-                item.innerHTML = `
-                    <div class="flex items-center gap-4">
-                        <div class="w-6 h-6 border-2 border-white/20 rounded-md shadow-inner flex items-center justify-center group-hover:border-primary/50 transition-colors">
-                             <div class="w-3 h-3 bg-white/10 rounded-sm"></div>
-                        </div>
-                        <span class="text-xs font-bold text-white opacity-80 group-hover:opacity-100 transition-opacity">${r}</span>
-                    </div>
-                     ${selectedAr === r ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
-                `;
-                item.onclick = (e) => {
-                    e.stopPropagation();
-                    selectedAr = r;
-                    document.getElementById('v-ar-btn-label').textContent = r;
-                    closeDropdown();
-                };
-                list.appendChild(item);
+            el.querySelector('.vfolder')?.addEventListener('click', (e) => { e.stopPropagation(); window.dreamfield?.storage?.revealFile(item.localPath); });
+            el.querySelector('.vdl').onclick = (e) => { e.stopPropagation(); downloadImage(src, `dreamfield-video-${item.id}.mp4`); };
+            el.querySelector('.vdel').onclick = async (e) => { e.stopPropagation(); await deleteGalleryItem(item.id); galleryItems = galleryItems.filter((g) => g.id !== item.id); renderGallery(); };
+            el.onclick = () => openGalleryLightbox({
+                items: filtered,
+                initialIndex: idx,
+                onReuseAll: (it) => { state.prompt = it.prompt || ''; textarea.value = state.prompt; syncUI(); },
+                onReusePromptOnly: (it) => { state.prompt = it.prompt || ''; textarea.value = state.prompt; },
+                onRegenerateVariant: (it) => triggerGenerate(it),
+                onToggleFavorite: async (it) => { await updateGalleryItem(it.id, { favorite: it.favorite }); renderGallery(); },
+                onDelete: async (it) => { await deleteGalleryItem(it.id); galleryItems = galleryItems.filter((g) => g.id !== it.id); renderGallery(); },
             });
-            dropdown.appendChild(list);
-
-        } else if (type === 'duration') {
-            dropdown.classList.add('max-w-[200px]');
-            dropdown.innerHTML = `<div class="text-[10px] font-bold text-secondary uppercase tracking-widest px-3 py-2 border-b border-white/5 mb-2">Duration</div>`;
-            const list = document.createElement('div');
-            list.className = 'flex flex-col gap-1';
-            const durations = getCurrentDurations(selectedModel);
-            durations.forEach(d => {
-                const item = document.createElement('div');
-                item.className = 'flex items-center justify-between p-3.5 hover:bg-white/5 rounded-2xl cursor-pointer transition-all group';
-                item.innerHTML = `
-                    <span class="text-xs font-bold text-white opacity-80 group-hover:opacity-100">${d}s</span>
-                     ${selectedDuration === d ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
-                `;
-                item.onclick = (e) => {
-                    e.stopPropagation();
-                    selectedDuration = d;
-                    document.getElementById('v-duration-btn-label').textContent = `${d}s`;
-                    closeDropdown();
-                };
-                list.appendChild(item);
-            });
-            dropdown.appendChild(list);
-
-        } else if (type === 'quality') {
-            dropdown.classList.add('max-w-[200px]');
-            dropdown.innerHTML = `<div class="text-[10px] font-bold text-secondary uppercase tracking-widest px-3 py-2 border-b border-white/5 mb-2">Quality</div>`;
-            const list = document.createElement('div');
-            list.className = 'flex flex-col gap-1';
-            getQualitiesForModel(selectedModel).forEach(q => {
-                const item = document.createElement('div');
-                item.className = 'flex items-center justify-between p-3.5 hover:bg-white/5 rounded-2xl cursor-pointer transition-all group';
-                item.innerHTML = `
-                    <span class="text-xs font-bold text-white opacity-80 group-hover:opacity-100 capitalize">${q}</span>
-                    ${selectedQuality === q ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
-                `;
-                item.onclick = (e) => {
-                    e.stopPropagation();
-                    selectedQuality = q;
-                    document.getElementById('v-quality-btn-label').textContent = q;
-                    closeDropdown();
-                };
-                list.appendChild(item);
-            });
-            dropdown.appendChild(list);
-
-        } else if (type === 'resolution') {
-            dropdown.classList.add('max-w-[200px]');
-            dropdown.innerHTML = `<div class="text-[10px] font-bold text-secondary uppercase tracking-widest px-3 py-2 border-b border-white/5 mb-2">Resolution</div>`;
-            const list = document.createElement('div');
-            list.className = 'flex flex-col gap-1';
-            const resolutions = getCurrentResolutions(selectedModel);
-            resolutions.forEach(r => {
-                const item = document.createElement('div');
-                item.className = 'flex items-center justify-between p-3.5 hover:bg-white/5 rounded-2xl cursor-pointer transition-all group';
-                item.innerHTML = `
-                    <span class="text-xs font-bold text-white opacity-80 group-hover:opacity-100">${r}</span>
-                     ${selectedResolution === r ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
-                `;
-                item.onclick = (e) => {
-                    e.stopPropagation();
-                    selectedResolution = r;
-                    document.getElementById('v-resolution-btn-label').textContent = r;
-                    closeDropdown();
-                };
-                list.appendChild(item);
-            });
-            dropdown.appendChild(list);
-
-        } else if (type === 'mode') {
-            dropdown.classList.add('max-w-[200px]');
-            dropdown.innerHTML = `<div class="text-[10px] font-bold text-secondary uppercase tracking-widest px-3 py-2 border-b border-white/5 mb-2">Mode</div>`;
-            const list = document.createElement('div');
-            list.className = 'flex flex-col gap-1';
-            getCurrentModes(selectedModel).forEach(m => {
-                const item = document.createElement('div');
-                item.className = 'flex items-center justify-between p-3.5 hover:bg-white/5 rounded-2xl cursor-pointer transition-all group';
-                item.innerHTML = `
-                    <span class="text-xs font-bold text-white opacity-80 group-hover:opacity-100 capitalize">${m}</span>
-                    ${selectedMode === m ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
-                `;
-                item.onclick = (e) => {
-                    e.stopPropagation();
-                    selectedMode = m;
-                    document.getElementById('v-mode-btn-label').textContent = m;
-                    closeDropdown();
-                };
-                list.appendChild(item);
-            });
-            dropdown.appendChild(list);
-
-        } else if (type === 'effect') {
-            dropdown.classList.add('max-w-[240px]');
-            dropdown.classList.remove('max-w-[200px]');
-            dropdown.innerHTML = `<div class="text-[10px] font-bold text-secondary uppercase tracking-widest px-3 py-2 border-b border-white/5 mb-2">Effect Type</div>`;
-            const list = document.createElement('div');
-            list.className = 'flex flex-col gap-1 max-h-[50vh] overflow-y-auto custom-scrollbar';
-            getEffectNamesForModel(selectedModel).forEach(e => {
-                const item = document.createElement('div');
-                item.className = 'flex items-center justify-between p-3 hover:bg-white/5 rounded-2xl cursor-pointer transition-all group';
-                item.innerHTML = `
-                    <span class="text-xs font-bold text-white opacity-80 group-hover:opacity-100">${e}</span>
-                    ${selectedEffectName === e ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="4"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
-                `;
-                item.onclick = (ev) => {
-                    ev.stopPropagation();
-                    selectedEffectName = e;
-                    document.getElementById('v-effect-btn-label').textContent = e;
-                    closeDropdown();
-                };
-                list.appendChild(item);
-            });
-            dropdown.appendChild(list);
-        }
-
-        // Position dropdown
-        const btnRect = anchorBtn.getBoundingClientRect();
-        const containerRect = container.getBoundingClientRect();
-        if (window.innerWidth < 768) {
-            dropdown.style.left = '50%';
-            dropdown.style.transform = 'translateX(-50%) translate(0, 8px)';
-        } else {
-            dropdown.style.left = `${btnRect.left - containerRect.left}px`;
-            dropdown.style.transform = 'translate(0, 8px)';
-        }
-        dropdown.style.bottom = `${containerRect.bottom - btnRect.top + 8}px`;
-
-        // Keep the dropdown (and its search box) below the sticky header:
-        // cap its height to the space between the header and the button.
-        const headerBottom = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
-        const available = Math.max(160, btnRect.top - headerBottom - 24);
-        const inner = dropdown.firstElementChild;
-        if (inner) inner.style.maxHeight = `${Math.min(available - 24, window.innerHeight * 0.7)}px`;
-    };
-
-    const closeDropdown = () => {
-        dropdown.classList.add('opacity-0', 'pointer-events-none');
-        dropdown.classList.remove('opacity-100', 'pointer-events-auto');
-        dropdownOpen = null;
-    };
-
-    const toggleDropdown = (type, btn) => (e) => {
-        e.stopPropagation();
-        if (dropdownOpen === type) closeDropdown();
-        else { dropdownOpen = type; showDropdown(type, btn); }
-    };
-
-    modelBtn.onclick = toggleDropdown('model', modelBtn);
-    arBtn.onclick = toggleDropdown('ar', arBtn);
-    durationBtn.onclick = toggleDropdown('duration', durationBtn);
-    resolutionBtn.onclick = toggleDropdown('resolution', resolutionBtn);
-    qualityBtn.onclick = toggleDropdown('quality', qualityBtn);
-    modeBtn.onclick = toggleDropdown('mode', modeBtn);
-    effectNameBtn.onclick = toggleDropdown('effect', effectNameBtn);
-
-    window.addEventListener('click', closeDropdown);
-    container.appendChild(dropdown);
-
-    // ==========================================
-    // 4. CANVAS AREA + HISTORY
-    // ==========================================
-    const generationHistory = [];
-
-    const historySidebar = document.createElement('div');
-    historySidebar.className = 'fixed right-0 top-0 h-full w-20 md:w-24 bg-black/60 backdrop-blur-xl border-l border-white/5 z-50 flex flex-col items-center py-4 gap-3 overflow-y-auto transition-all duration-500 translate-x-full opacity-0';
-    historySidebar.id = 'video-history-sidebar';
-
-    const historyLabel = document.createElement('div');
-    historyLabel.className = 'text-[9px] font-bold text-muted uppercase tracking-widest mb-2';
-    historyLabel.textContent = t('video.history');
-    historySidebar.appendChild(historyLabel);
-
-    const historyList = document.createElement('div');
-    historyList.className = 'flex flex-col gap-2 w-full px-2';
-    historySidebar.appendChild(historyList);
-    container.appendChild(historySidebar);
-
-    // Main canvas
-    const canvas = document.createElement('div');
-    canvas.className = 'absolute inset-0 flex flex-col items-center justify-center p-4 min-[800px]:p-16 z-10 opacity-0 pointer-events-none transition-all duration-1000 translate-y-10 scale-95';
-
-    const videoContainer = document.createElement('div');
-    videoContainer.className = 'relative group';
-
-    const resultVideo = document.createElement('video');
-    resultVideo.className = 'max-h-[60vh] max-w-[80vw] rounded-3xl shadow-3xl border border-white/10 interactive-glow object-contain';
-    resultVideo.controls = true;
-    resultVideo.loop = true;
-    resultVideo.autoplay = true;
-    resultVideo.muted = true;
-    resultVideo.playsInline = true;
-    videoContainer.appendChild(resultVideo);
-
-    // Canvas Controls
-    const canvasControls = document.createElement('div');
-    canvasControls.className = 'mt-6 flex gap-3 opacity-0 transition-opacity delay-500 duration-500 justify-center';
-
-    const regenerateBtn = document.createElement('button');
-    regenerateBtn.className = 'bg-white/10 hover:bg-white/20 px-6 py-2.5 rounded-2xl text-xs font-bold transition-all border border-white/5 backdrop-blur-lg text-white';
-    regenerateBtn.textContent = t('video.regenerate');
-
-    const downloadBtn = document.createElement('button');
-    downloadBtn.className = 'bg-primary text-black px-6 py-2.5 rounded-2xl text-xs font-bold transition-all shadow-glow active:scale-95';
-    downloadBtn.textContent = t('video.download');
-
-    const extendBtn = document.createElement('button');
-    extendBtn.className = 'hidden bg-white/10 hover:bg-white/20 px-6 py-2.5 rounded-2xl text-xs font-bold transition-all border border-primary/30 text-primary backdrop-blur-lg';
-    extendBtn.textContent = t('video.extend');
-    extendBtn.title = 'Extend this video using Seedance 2.0 Extend';
-
-    const newPromptBtn = document.createElement('button');
-    newPromptBtn.className = 'bg-white/10 hover:bg-white/20 px-6 py-2.5 rounded-2xl text-xs font-bold transition-all border border-white/5 backdrop-blur-lg text-white';
-    newPromptBtn.textContent = t('video.new');
-
-    canvasControls.appendChild(regenerateBtn);
-    canvasControls.appendChild(extendBtn);
-    canvasControls.appendChild(downloadBtn);
-    canvasControls.appendChild(newPromptBtn);
-
-    canvas.appendChild(videoContainer);
-    canvas.appendChild(canvasControls);
-    container.appendChild(canvas);
-
-    // --- Helper: Show video in canvas ---
-    const showVideoInCanvas = (videoUrl, genModel) => {
-        hero.classList.add('hidden');
-        promptWrapper.classList.add('hidden');
-
-        // Show extend button only for seedance-v2.0-t2v and i2v (not extend itself)
-        const isSeedance2 = genModel && (genModel === 'seedance-v2.0-t2v' || genModel === 'seedance-v2.0-i2v');
-        extendBtn.classList.toggle('hidden', !isSeedance2);
-
-        resultVideo.src = videoUrl;
-        resultVideo.onloadeddata = () => {
-            canvas.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-10', 'scale-95');
-            canvas.classList.add('opacity-100', 'translate-y-0', 'scale-100');
-            canvasControls.classList.remove('opacity-0');
-            canvasControls.classList.add('opacity-100');
-        };
-    };
-
-    // --- Helper: Add to history ---
-    const addToHistory = (entry) => {
-        generationHistory.unshift(entry);
-        localStorage.setItem('video_history', JSON.stringify(generationHistory.slice(0, 30)));
-        historySidebar.classList.remove('translate-x-full', 'opacity-0');
-        historySidebar.classList.add('translate-x-0', 'opacity-100');
-        renderHistory();
-    };
-
-    const renderHistory = () => {
-        historyList.innerHTML = '';
-        generationHistory.forEach((entry, idx) => {
-            const thumb = document.createElement('div');
-            thumb.className = `relative group/thumb cursor-pointer rounded-xl overflow-hidden border-2 transition-all duration-300 ${idx === 0 ? 'border-primary shadow-glow' : 'border-white/10 hover:border-white/30'}`;
-
-            const { media, overlay } = createHistoryMediaWithDownload({
-                document,
-                tagName: 'video',
-                url: entry.url,
-                mediaClassName: 'w-full aspect-square object-cover',
-                overlayClassName: 'absolute inset-0 bg-black/60 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center gap-1',
-                buttonClassName: 'hist-download p-1.5 bg-primary rounded-lg text-black hover:scale-110 transition-transform',
-            });
-            thumb.appendChild(media);
-            thumb.appendChild(overlay);
-
-            thumb.onclick = (e) => {
-                if (e.target.closest('.hist-delete')) {
-                    const at = generationHistory.indexOf(entry);
-                    if (at !== -1) generationHistory.splice(at, 1);
-                    try { localStorage.setItem('video_history', JSON.stringify(generationHistory.slice(0, 30))); } catch (err) { /* ignore */ }
-                    renderHistory();
-                    return;
-                }
-                if (e.target.closest('.hist-download')) {
-                    downloadFile(entry.url, `video-${entry.id || idx}.mp4`);
-                    return;
-                }
-                // Restore extend context when viewing a seedance-v2.0 generation
-                if (entry.model === 'seedance-v2.0-t2v' || entry.model === 'seedance-v2.0-i2v') {
-                    lastGenerationId = entry.id;
-                    lastGenerationModel = entry.model;
-                } else {
-                    lastGenerationId = null;
-                    lastGenerationModel = null;
-                }
-                showVideoInCanvas(entry.url, entry.model);
-                historyList.querySelectorAll('div').forEach(t => {
-                    t.classList.remove('border-primary', 'shadow-glow');
-                    t.classList.add('border-white/10');
-                });
-                thumb.classList.remove('border-white/10');
-                thumb.classList.add('border-primary', 'shadow-glow');
-            };
-
-            historyList.appendChild(thumb);
+            galleryGrid.appendChild(el);
         });
-    };
+    }
 
-    // --- Helper: Download file ---
-    const downloadFile = async (url, filename) => {
-        try {
-            const response = await fetch(url);
-            const blob = await response.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = blobUrl;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(blobUrl);
-        } catch (err) {
-            window.open(url, '_blank');
-        }
-    };
+    toolbar.querySelector('#vgal-search').oninput = (e) => { state.searchQuery = e.target.value; renderGallery(); };
+    toolbar.querySelector('#vgal-fav').onclick = (e) => { state.onlyFavorites = !state.onlyFavorites; e.currentTarget.classList.toggle('text-amber-300', state.onlyFavorites); renderGallery(); };
+    toolbar.querySelector('#vgal-clear-failed').onclick = () => videoQueue.clearFailed();
 
-    // --- Load history from localStorage ---
-    try {
-        const saved = JSON.parse(localStorage.getItem('video_history') || '[]');
-        if (saved.length > 0) {
-            saved.forEach(e => generationHistory.push(e));
-            historySidebar.classList.remove('translate-x-full', 'opacity-0');
-            historySidebar.classList.add('translate-x-0', 'opacity-100');
-            renderHistory();
-        }
-    } catch (e) { /* ignore */ }
+    videoQueue.onItemSaved = (item) => { galleryItems.unshift(item); renderGallery(); };
+    videoQueue.subscribe((jobs) => { queueJobs = jobs; syncUI(); renderGallery(); });
 
-    // --- Resume any pending video generations from a previous session ---
-    (async () => {
-        const pending = getPendingJobs('video');
-        if (!pending.length) return;
-
-        const apiKey = localStorage.getItem('muapi_key');
-        if (!apiKey) return; // can't poll without key; jobs remain for next time
-
-        const banner = document.createElement('div');
-        banner.className = 'fixed top-4 left-1/2 -translate-x-1/2 z-[200] bg-[#111] border border-white/10 text-white text-sm px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3';
-        banner.innerHTML = `<span class="animate-spin text-primary">◌</span> <span class="banner-text">Resuming ${pending.length} pending generation${pending.length > 1 ? 's' : ''}…</span>`;
-        document.body.appendChild(banner);
-
-        let remaining = pending.length;
-        pending.forEach(async (job) => {
-            const elapsedAttempts = Math.floor((Date.now() - job.submittedAt) / job.interval);
-            const attemptsLeft = Math.max(1, job.maxAttempts - elapsedAttempts);
-            try {
-                const result = await muapi.pollForResult(job.requestId, apiKey, attemptsLeft, job.interval);
-                const url = result.outputs?.[0] || result.url || result.output?.url;
-                if (url) {
-                    addToHistory({ id: job.requestId, url, ...job.historyMeta, timestamp: new Date().toISOString() });
-                }
-            } catch (e) {
-                console.warn('[VideoStudio] Pending job failed on resume:', job.requestId, e.message);
-            } finally {
-                removePendingJob(job.requestId);
-                remaining--;
-                if (remaining === 0) banner.remove();
-                else banner.querySelector('.banner-text').textContent = `Resuming ${remaining} pending generation${remaining > 1 ? 's' : ''}…`;
-            }
-        });
-    })();
-
-    // --- Button Handlers ---
-    downloadBtn.onclick = () => {
-        const current = resultVideo.src;
-        if (current) {
-            const entry = generationHistory.find(e => e.url === current);
-            downloadFile(current, `video-${entry?.id || 'clip'}.mp4`);
-        }
-    };
-
-    regenerateBtn.onclick = () => generateBtn.click();
-
-    const resetToPromptBar = () => {
-        canvas.classList.add('opacity-0', 'pointer-events-none', 'translate-y-10', 'scale-95');
-        canvas.classList.remove('opacity-100', 'translate-y-0', 'scale-100');
-        canvasControls.classList.add('opacity-0');
-        canvasControls.classList.remove('opacity-100');
-        hero.classList.remove('hidden', 'opacity-0', 'scale-95', '-translate-y-10', 'pointer-events-none');
-        promptWrapper.classList.remove('hidden', 'opacity-40');
-    };
-
-    newPromptBtn.onclick = () => {
-        resetToPromptBar();
-        textarea.value = '';
-        picker.reset();
-        uploadedImageUrl = null;
-        imageMode = false;
-        uploadedVideoUrl = null;
-        v2vMode = false;
-        showVideoIcon();
-        hideLocalPanel();
-        selectedModel = t2vList()[0].id;
-        selectedModelName = t2vList()[0].name;
-        document.getElementById('v-model-btn-label').textContent = selectedModelName;
-        updateControlsForModel(selectedModel);
-        textarea.placeholder = 'Describe the video you want to create';
-        textarea.disabled = false;
-        textarea.focus();
-    };
-
-    extendBtn.onclick = () => {
-        if (!lastGenerationId) return;
-        resetToPromptBar();
-        textarea.value = '';
-        picker.reset();
-        uploadedImageUrl = null;
-        imageMode = false;
-        selectedModel = 'seedance-v2.0-extend';
-        selectedModelName = 'Seedance 2.0 Extend';
-        document.getElementById('v-model-btn-label').textContent = selectedModelName;
-        updateControlsForModel(selectedModel);
-        textarea.placeholder = 'Optional: describe how to continue the video...';
-        textarea.focus();
-    };
-
-    // ==========================================
-    // 5. GENERATION LOGIC
-    // ==========================================
-    generateBtn.onclick = async () => {
-        const prompt = textarea.value.trim();
-        const model = getCurrentModel();
-        const isExtendMode = model?.requiresRequestId;
-
-        if (v2vMode) {
-            if (!uploadedVideoUrl) {
-                alert('Please upload a video first.');
-                return;
-            }
-            if (model?.imageField && !uploadedImageUrl) {
-                alert('Please upload a reference image for motion control.');
-                return;
-            }
-            if (model?.promptRequired && !prompt) {
-                alert('Please describe the motion you want.');
-                return;
-            }
-        } else if (isExtendMode) {
-            if (!lastGenerationId) {
-                alert('No Seedance 2.0 generation found to extend. Generate a video first.');
-                return;
-            }
-        } else if (imageMode) {
-            if (!uploadedImageUrl) {
-                alert('Please upload a start frame image first.');
-                return;
-            }
-        } else {
-            if (!prompt) {
-                alert('Please enter a prompt to generate a video.');
-                return;
-            }
-        }
-
-        const isLocal = useLocalModel && isWan2gpModelId(selectedModel);
-
-        // Local Wan2GP generations don't go through Muapi — skip the auth gate,
-        // but refuse models the engine reported as unavailable.
-        if (isLocal) {
-            if (!localAvailability.size) await refreshLocalAvailability();
-            const status = localAvailability.get(selectedModel);
-            if (status && !status.ready) {
-                showLocalError(status.unavailableReason);
-                return;
-            }
-        } else {
-            const apiKey = localStorage.getItem('muapi_key');
-            if (!apiKey) {
-                AuthModal(() => generateBtn.click());
-                return;
-            }
-        }
-
-        hero.classList.add('opacity-0', 'scale-95', '-translate-y-10', 'pointer-events-none');
-        generateBtn.disabled = true;
-        generateBtn.innerHTML = `<span class="animate-spin inline-block mr-2 text-black">◌</span> ${t('common.generating')}`;
-
-        // Local generations stream phase/step progress into the panel and the button.
-        let unsubscribeProgress = null;
-        if (isLocal) {
-            setLocalProgress({ status: 'starting', progress: 0 });
-            showLocalPanel('progress');
-            unsubscribeProgress = localAI.onProgress((event) => {
-                setLocalProgress(event);
-                generateBtn.innerHTML = `<span class="animate-spin inline-block mr-2 text-black">◌</span> ${escapeHtml(localProgressLabel(event))}`;
-            });
-        }
-
-        let hadError = false;
-        let capturedRequestId = null;
-        const historyMeta = { prompt, model: selectedModel, aspect_ratio: selectedAr, duration: selectedDuration };
-
-        const onRequestId = (rid) => {
-            capturedRequestId = rid;
-            savePendingJob({ requestId: rid, studioType: 'video', historyMeta, maxAttempts: 900, interval: 2000, submittedAt: Date.now() });
-        };
-
-        try {
-            // ─── Local Wan2GP path ───────────────────────────────────────────
-            // Start frames were saved on disk by uploadFileToWan2gp(); the
-            // provider passes that path to Wan2GP (or uploads it to a remote one).
-            if (isLocal) {
-                const localParams = {
-                    model: selectedModel,
-                    prompt: prompt || '',
-                    aspect_ratio: selectedAr,
-                };
-                if (imageMode && uploadedImageUrl) localParams.image = uploadedImageUrl;
-                const res = await localAI.generate(localParams);
-                console.log('[VideoStudio] Local response:', res);
-                hideLocalPanel();
-                if (res && res.url) {
-                    const genId = Date.now().toString();
-                    lastGenerationId = null;
-                    lastGenerationModel = null;
-                    addToHistory({ id: genId, url: res.url, prompt, model: selectedModel, aspect_ratio: selectedAr, seed: res.seed, timestamp: new Date().toISOString() });
-                    showVideoInCanvas(res.url, selectedModel);
-                } else {
-                    throw new Error('No video URL returned by Wan2GP');
-                }
-                generateBtn.disabled = false;
-                generateBtn.innerHTML = t('common.generate');
-                return;
-            }
-
-            if (v2vMode) {
-                const v2vParams = { model: selectedModel, video_url: uploadedVideoUrl, onRequestId };
-                if (model?.imageField && uploadedImageUrl) v2vParams.image_url = uploadedImageUrl;
-                if (model?.hasPrompt && prompt) v2vParams.prompt = prompt;
-                const res = await muapi.processV2V(v2vParams);
-                console.log('[VideoStudio] V2V response:', res);
-                if (res && res.url) {
-                    if (capturedRequestId) removePendingJob(capturedRequestId);
-                    const genId = res.id || capturedRequestId || Date.now().toString();
-                    lastGenerationId = null;
-                    lastGenerationModel = null;
-                    addToHistory({ id: genId, url: res.url, prompt: model?.hasPrompt ? prompt : '', model: selectedModel, timestamp: new Date().toISOString() });
-                    showVideoInCanvas(res.url, selectedModel);
-                } else {
-                    throw new Error('No video URL returned by API');
-                }
-                generateBtn.disabled = false;
-                generateBtn.innerHTML = t('common.generate');
-                return;
-            }
-
-            if (imageMode) {
-                const i2vParams = {
-                    model: selectedModel,
-                    image_url: uploadedImageUrl,
-                    onRequestId,
-                };
-                i2vParams.prompt = prompt || '';
-                i2vParams.aspect_ratio = selectedAr;
-                if (uploadedEndImageUrl && getCurrentModel()?.lastImageField) {
-                    i2vParams.last_image = uploadedEndImageUrl;
-                }
-                const durations = getCurrentDurations(selectedModel);
-                if (durations.length > 0) i2vParams.duration = selectedDuration;
-                const resolutions = getCurrentResolutions(selectedModel);
-                if (resolutions.length > 0) i2vParams.resolution = selectedResolution;
-                if (selectedQuality) i2vParams.quality = selectedQuality;
-                if (selectedMode) i2vParams.mode = selectedMode;
-                if (selectedEffectName) i2vParams.name = selectedEffectName;
-
-                const res = await muapi.generateI2V(i2vParams);
-                console.log('[VideoStudio] I2V response:', res);
-
-                if (res && res.url) {
-                    if (capturedRequestId) removePendingJob(capturedRequestId);
-                    const genId = res.id || capturedRequestId || Date.now().toString();
-                    if (selectedModel === 'seedance-v2.0-i2v') {
-                        lastGenerationId = genId;
-                        lastGenerationModel = selectedModel;
-                    } else {
-                        lastGenerationId = null;
-                        lastGenerationModel = null;
-                    }
-                    addToHistory({ id: genId, url: res.url, prompt, model: selectedModel, aspect_ratio: selectedAr, duration: selectedDuration, timestamp: new Date().toISOString() });
-                    showVideoInCanvas(res.url, selectedModel);
-                } else {
-                    throw new Error('No video URL returned by API');
-                }
-                generateBtn.disabled = false;
-                generateBtn.innerHTML = t('common.generate');
-                return;
-            }
-
-            const params = { model: selectedModel, onRequestId };
-
-            if (prompt) params.prompt = prompt;
-
-            // Extend mode: pass stored request_id, skip aspect_ratio
-            if (isExtendMode) {
-                params.request_id = lastGenerationId;
-            } else {
-                params.aspect_ratio = selectedAr;
-            }
-
-            const durations = getCurrentDurations(selectedModel);
-            if (durations.length > 0) params.duration = selectedDuration;
-
-            const resolutions = getCurrentResolutions(selectedModel);
-            if (resolutions.length > 0) params.resolution = selectedResolution;
-
-            if (selectedQuality) params.quality = selectedQuality;
-            if (selectedMode) params.mode = selectedMode;
-
-            const res = await muapi.generateVideo(params);
-
-            console.log('[VideoStudio] Full response:', res);
-
-            if (res && res.url) {
-                if (capturedRequestId) removePendingJob(capturedRequestId);
-                const genId = res.id || capturedRequestId || Date.now().toString();
-                // Store request_id for seedance-v2.0 models (enables Extend button)
-                if (selectedModel === 'seedance-v2.0-t2v' || selectedModel === 'seedance-v2.0-i2v') {
-                    lastGenerationId = genId;
-                    lastGenerationModel = selectedModel;
-                } else {
-                    lastGenerationId = null;
-                    lastGenerationModel = null;
-                }
-
-                addToHistory({
-                    id: genId,
-                    url: res.url,
-                    prompt,
-                    model: selectedModel,
-                    aspect_ratio: selectedAr,
-                    duration: selectedDuration,
-                    timestamp: new Date().toISOString()
-                });
-                showVideoInCanvas(res.url, selectedModel);
-            } else {
-                console.error('[VideoStudio] No video URL in response:', res);
-                throw new Error('No video URL returned by API');
-            }
-        } catch (e) {
-            hadError = true;
-            if (capturedRequestId) removePendingJob(capturedRequestId);
-            console.error(e);
-            // Restore hero so the page doesn't look broken after a failed generation
-            hero.classList.remove('opacity-0', 'scale-95', '-translate-y-10', 'pointer-events-none');
-            const cancelled = isLocal && /Generation cancelled/.test(e.message);
-            if (isLocal) {
-                // Local errors carry the Wan2GP log tail — show all of it, not a 60-char button label.
-                if (cancelled) hideLocalPanel();
-                else showLocalError(e.message);
-            }
-            generateBtn.innerHTML = cancelled ? t('video.localCancelled')
-                : isLocal ? t('video.localFailed')
-                : `Error: ${e.message.slice(0, 60)}`;
-            setTimeout(() => {
-                generateBtn.innerHTML = t('common.generate');
-            }, 4000);
-        } finally {
-            generateBtn.disabled = false;
-            if (typeof unsubscribeProgress === 'function') unsubscribeProgress();
-            // Only reset the label on success; the catch timeout handles the error case
-            if (!hadError) generateBtn.innerHTML = t('common.generate');
-        }
-    };
+    syncUI();
+    listGalleryItems('video').then((items) => { galleryItems = items; renderGallery(); });
 
     return container;
 }

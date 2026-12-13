@@ -272,8 +272,23 @@ const translations = {
         // MCP & CLI page
         'mcp.tagline': 'For developers & AI agents',
         'mcp.title': 'MCP & CLI',
-        'mcp.subtitle': 'Use Open Generative AI from your terminal, your IDE, or any MCP-compatible assistant. Generate cinematic images, videos, and audio across 100+ models — without leaving your workflow.',
+        'mcp.subtitle': 'Use Dreamfield-Studio from your terminal, your IDE, or any MCP-compatible assistant. Generate cinematic images, videos, and audio across 100+ models — without leaving your workflow.',
         'mcp.quickStart': 'Quick start',
+
+        // Dreamfield-Studio v2.2 additions
+        'settings.providers': 'API Providers',
+        'settings.storage': 'Local Storage',
+        'settings.cloud': 'Cloud Sync',
+        'gallery.searchPlaceholder': 'Search prompts, models, providers...',
+        'gallery.emptyTitle': 'Your Dreamfield Gallery is ready',
+        'gallery.emptySubtitle': 'Enter a prompt below and hit Generate — queue as many batches as you like while swapping models without losing your setup.',
+        'gallery.reuseSettings': 'Reuse Prompt & Settings',
+        'gallery.useAsReference': 'Use as Reference',
+        'gallery.openFolder': 'Show in Folder',
+        'gallery.uploadCloud': 'Upload to Cloud',
+        'queue.queued': 'Queued',
+        'queue.running': 'Generating',
+        'queue.failed': 'Failed',
     },
     zh: {
         // Navigation
@@ -498,8 +513,23 @@ const translations = {
         // MCP & CLI page
         'mcp.tagline': '面向开发者与 AI 智能体',
         'mcp.title': 'MCP & CLI',
-        'mcp.subtitle': '在终端、IDE 或任何兼容 MCP 的助手中使用 Open Generative AI。跨 100+ 模型生成电影级图像、视频和音频 — 无需离开您的工作流。',
+        'mcp.subtitle': '在终端、IDE 或任何兼容 MCP 的助手中使用 Dreamfield-Studio。跨 100+ 模型生成电影级图像、视频和音频 — 无需离开您的工作流。',
         'mcp.quickStart': '快速开始',
+
+        // Dreamfield-Studio v2.2 additions
+        'settings.providers': 'API 提供商',
+        'settings.storage': '本地存储',
+        'settings.cloud': '云端同步',
+        'gallery.searchPlaceholder': '搜索提示词、模型、提供商...',
+        'gallery.emptyTitle': 'Dreamfield 画廊已就绪',
+        'gallery.emptySubtitle': '在下方输入提示词并点击生成 — 可随时排队多个批次，切换模型也不会清空您的设置和参考图。',
+        'gallery.reuseSettings': '复用提示词与设置',
+        'gallery.useAsReference': '设为参考图',
+        'gallery.openFolder': '打开所在文件夹',
+        'gallery.uploadCloud': '上传到云端',
+        'queue.queued': '排队中',
+        'queue.running': '生成中',
+        'queue.failed': '失败',
     },
 };
 

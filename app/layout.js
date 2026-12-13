@@ -9,8 +9,8 @@ const inter = Inter({
 });
 
 export const metadata = {
-  title: 'Open Generative AI — Free AI Image & Video Studio',
-  description: 'Generate AI images and videos using 200+ models — Flux, Midjourney, Kling, Veo, Seedance and more.',
+  title: 'Dreamfield-Studio — AI Image & Video Studio',
+  description: 'Generate AI images and videos using 200+ models across Muapi, WaveSpeed, Siray, Custom OpenAI/Streamable HTTP APIs, and local inference.',
 };
 
 export default async function RootLayout({ children }) {

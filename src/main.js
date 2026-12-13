@@ -1,6 +1,8 @@
 import './style.css';
 import { Header } from './components/Header.js';
 import { ImageStudio } from './components/ImageStudio.js';
+import { VideoStudio } from './components/VideoStudio.js';
+import { SettingsModal } from './components/SettingsModal.js';
 
 const app = document.querySelector('#app');
 let contentArea;
@@ -28,9 +30,7 @@ function navigate(page) {
     if (page === 'image') {
       wrapper.appendChild(ImageStudio());
     } else if (page === 'video') {
-      import('./components/VideoStudio.js').then(({ VideoStudio }) => {
-        wrapper.appendChild(VideoStudio());
-      });
+      wrapper.appendChild(VideoStudio());
     } else if (page === 'cinema') {
       import('./components/CinemaStudio.js').then(({ CinemaStudio }) => {
         wrapper.appendChild(CinemaStudio());
@@ -70,9 +70,7 @@ navigate('image');
 // Event Listener for Navigation
 window.addEventListener('navigate', (e) => {
   if (e.detail.page === 'settings') {
-    import('./components/SettingsModal.js').then(({ SettingsModal }) => {
-      document.body.appendChild(SettingsModal());
-    });
+    document.body.appendChild(SettingsModal());
   } else {
     navigate(e.detail.page);
   }

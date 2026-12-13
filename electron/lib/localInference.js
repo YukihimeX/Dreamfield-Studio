@@ -60,7 +60,7 @@ const activeDownloads = new Map(); // modelId → request object
 // ships e.g. avx512 still resolves cleanly.
 function fetchJson(url) {
     return new Promise((resolve, reject) => {
-        https.get(url, { headers: { 'User-Agent': 'open-generative-ai' } }, (res) => {
+        https.get(url, { headers: { 'User-Agent': 'dreamfield-studio' } }, (res) => {
             if (res.statusCode !== 200) {
                 res.resume();
                 reject(new Error(`HTTP ${res.statusCode} from ${url}`));

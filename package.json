@@ -1,9 +1,9 @@
 {
-  "name": "open-generative-ai",
-  "description": "Open-source alternative to HF AI — AI image, video, cinema and lip sync studio",
-  "homepage": "https://github.com/Anil-matcha/Open-Generative-AI",
+  "name": "dreamfield-studio",
+  "description": "Dreamfield-Studio — Desktop AI image, video, cinema and lip sync studio with multi-provider APIs, batch queue, local auto-save, and cloud sync",
+  "homepage": "https://github.com/YukihimeX/Dreamfield-Studio",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "license": "MIT",
   "workspaces": [
     "packages/studio",
@@ -28,6 +28,7 @@
     "electron:dev": "npm run vite:build && electron .",
     "electron:build": "vite build && electron-builder --mac",
     "electron:build:win": "vite build && electron-builder --win",
+    "electron:build:win:portable": "vite build && electron-builder --win portable",
     "electron:build:linux": "vite build && electron-builder --linux",
     "electron:build:linux:dir": "vite build && electron-builder --linux dir",
     "electron:build:linux:arm64:dir": "vite build && electron-builder --linux dir --arm64",
@@ -38,9 +39,9 @@
     "electron:build:all": "vite build && electron-builder --mac --win --linux"
   },
   "build": {
-    "appId": "ai.generative.open",
-    "productName": "Open Generative AI",
-    "copyright": "Copyright © 2025",
+    "appId": "com.yukihimex.dreamfield-studio",
+    "productName": "Dreamfield-Studio",
+    "copyright": "Copyright © 2026 Dreamfield-Studio",
     "directories": {
       "output": "release"
     },
@@ -75,14 +76,24 @@
     "win": {
       "icon": "public/banner.png",
       "signAndEditExecutable": false,
+      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
       ]
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -92,7 +103,7 @@
     "linux": {
       "icon": "public/banner.png",
       "category": "Utility",
-      "maintainer": "Open Generative AI Team",
+      "maintainer": "Dreamfield-Studio",
       "extraFiles": [
         {
           "from": "build/linux/apparmor.profile",

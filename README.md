@@ -1,9 +1,64 @@
-# Open Generative AI — Unrestricted Open-Source Alternative to AI Video Platforms
+# Dreamfield-Studio — Desktop AI Image & Video Studio
 
-[![Powered by MuAPI](https://img.shields.io/badge/Powered%20by-MuAPI-6366f1?style=flat-square&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0xMiAyQzYuNDggMiAyIDYuNDggMiAxMnM0LjQ4IDEwIDEwIDEwIDEwLTQuNDggMTAtMTBTMTcuNTIgMiAxMiAyem0tMSAxNHYtNGgtMnYtMmg0djZoLTJ6bTAtOFY2aDJ2MmgtMnoiLz48L3N2Zz4=)](https://muapi.ai?utm_source=github&utm_medium=badge&utm_campaign=open-generative-ai)
+> **Dreamfield-Studio** (forked & refined from [Anil-matcha/Open-Generative-AI](https://github.com/Anil-matcha/Open-Generative-AI)) is a creator-focused desktop AI image & video studio built for fast iteration, multi-provider flexibility, and full local asset ownership.
 
+---
 
-> **The free, open-source alternative to AI Video Platforms.** Generate AI images and videos using 600+ state-of-the-art models across 14 studios — no content filters, no closed ecosystem, no subscription fees.
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.2.0`)
+
+Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, storage, and packaging upgrades:
+
+### 1. Higgsfield-Style Gallery, Lightbox & Non-Blocking Batch Queue
+- **Always-Visible Gallery Workspace**: Replaced the single-image canvas takeover and narrow history strip with a responsive, searchable Gallery grid (`S / M / L` density, provider filter, `★` favorites filter) backed by **IndexedDB** (with automatic migration of legacy `muapi_history` items).
+- **Concurrent Batch & Queue Engine**: Pick `1× / 2× / 3× / 4×` directly on the composer bar and queue as many independent jobs as you want without locking the prompt box (configurable 1–8 concurrent API jobs). Active jobs appear immediately as live shimmer cards with elapsed timers, progress bars, cancel (`✕`), and one-click retry on failure.
+- **Zero-Loss Model Swapping & Persistent Drafts**: Swapping models, switching providers, or attaching/pausing reference images (supports drag-and-drop and `Ctrl+V` clipboard paste) **never wipes** your prompt, negative prompt, seed, steps, CFG, LoRA, or input images — and persists across tab switches and app restarts.
+- **Full Lightbox Inspector & 1-Click Reuse**: Click any image or video for a split-view inspector (`← / → / Esc`) displaying full metadata, with one-click **↻ Reuse Prompt & All Settings**, **Prompt Only**, **🖼 Use as Reference (I2I)**, **⚡ Queue Variant**, **📂 Show in Folder**, and **☁ Upload Now**.
+
+### 2. Multi-Provider API Support (WaveSpeedAI, Siray.ai, Muapi & Custom APIs)
+- **WaveSpeedAI (`api.wavespeed.ai/api/v3`)**: Native T2I, I2I, T2V, and I2V client with curated defaults, one-click **↻ Sync Live Models** (`GET /api/v3/models`), signed direct media upload (`POST /api/v3/media/uploads`), and async prediction polling.
+- **Siray.ai (`api.siray.ai/v1`)**: Native image & video client (Seedream 5.5, Z-Image, Nano Banana 2.1, Qwen Image 3, Kling Image 4.0, HappyWan, Seedance 2.5, Kling 4.0) with live **↻ Sync** (`GET /v1/models`) and direct base64 data-URL I2I support.
+- **Unlimited Custom API Providers (OpenAI & Streamable HTTP)**: Add any custom provider in **Settings → API Providers** supporting:
+  - **OpenAI Images API** (`/images/generations`, `url` and `b64_json`)
+  - **OpenAI Chat — Streamable HTTP / SSE** (`/chat/completions` with `stream: true`, multimodal reference images, and SSE image extraction for OpenRouter, Gemini proxies, NewAPI, OneAPI, etc.)
+  - **Async Submit + Poll REST** gateways
+  - Routed through Electron's main-process HTTP/SSE proxy (`electron/lib/httpProxy.js`) to avoid browser CORS blocks.
+- **Unified Searchable Model Picker**: Filter across `All`, `Muapi.ai`, `WaveSpeedAI`, `Siray.ai`, custom providers, and `Local AI` (`sd.cpp` / `Wan2GP`) with instant search and `★` favorite model pinning — available in both **Image Studio** and **Video Studio**.
+
+### 3. Automatic Local PC Saving & Cloud Storage Sync
+- **Local Output Folder Auto-Save (`electron/lib/storageManager.js`)**: Choose any folder on your PC in **Settings → Local Storage** to automatically download every finished image and video, organize **By Date (`YYYY-MM-DD`)**, **By Model**, or **Flat**, write optional `.json` metadata sidecars, and optionally mirror every file into a local Google Drive / OneDrive / Dropbox sync folder.
+- **Direct Cloud Storage Sync (`electron/lib/cloudStorage.js`)**: Configure background auto-uploads or manual per-image uploads in **Settings → Cloud Sync** to:
+  - **Google Drive** (OAuth 2.0 PKCE browser sign-in or direct access token + Drive API v3)
+  - **S3-Compatible Storage** (Cloudflare R2, AWS S3, Backblaze B2, MinIO, Wasabi via native AWS Signature V4)
+  - **WebDAV** (Nextcloud, OwnCloud, Synology NAS, Koofr, Jianguoyun)
+
+### 4. Full Rebrand & Automated Windows `.exe` Packaging
+- Rebranded Electron window titles, installer paths (`$LOCALAPPDATA\Dreamfield-Studio`), executable name (`Dreamfield-Studio.exe`), Linux `.deb`/AppArmor config, header wordmark, and EN/ZH localization.
+- Added both **NSIS Installer** (`Dreamfield-Studio-Setup-<version>-x64.exe`) and **Portable** (`Dreamfield-Studio-Portable-<version>-x64.exe`) Windows build targets, plus automated GitHub Actions release builds (`.github/workflows/release-windows.yml`).
+
+---
+
+## 📦 Building & Releasing the Windows `.exe`
+
+### Option A: Automatic GitHub Actions Release (Recommended)
+This repo includes [`.github/workflows/release-windows.yml`](.github/workflows/release-windows.yml), which automatically builds and attaches both the Windows Installer `.exe` and Portable `.exe` whenever you:
+1. **Create & publish a GitHub Release** (e.g., `v2.2.0`), or push a version tag:
+   ```bash
+   git tag v2.2.0
+   git push origin v2.2.0
+   ```
+2. Or go to **GitHub → Actions → Build & Release Windows (.exe) → Run workflow** to build on demand.
+
+### Option B: Build Locally on Windows
+```bash
+npm install --workspaces=false
+npm run electron:build:win           # Builds Setup Installer (.exe) + Portable (.exe) in release/
+npm run electron:build:win:portable  # Builds only the single-file Portable .exe
+npm run electron:dev                 # Run desktop app locally in development
+```
+
+---
+
+*(Upstream Open-Generative-AI documentation follows below.)*
 
 **Community:** Join [Discord](https://discord.com/invite/zpnuBRXhKg) for discussions and support
 

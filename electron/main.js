@@ -2,11 +2,14 @@ const { app, BrowserWindow, shell, dialog } = require('electron');
 const path = require('path');
 const { register: registerLocalInference } = require('./lib/localInference');
 const { register: registerWan2gp } = require('./lib/wan2gpProvider');
+const { register: registerStorageManager } = require('./lib/storageManager');
+const { register: registerCloudStorage } = require('./lib/cloudStorage');
+const { register: registerHttpProxy } = require('./lib/httpProxy');
 
 process.on('uncaughtException', (err) => {
     console.error('Uncaught exception:', err);
     try {
-        dialog.showErrorBox('Open Generative AI — Unexpected Error', err && err.stack ? err.stack : String(err));
+        dialog.showErrorBox('Dreamfield-Studio — Unexpected Error', err && err.stack ? err.stack : String(err));
     } catch (_) {
         // dialog unavailable this early; the console log above is the fallback
     }
@@ -27,8 +30,8 @@ function createWindow() {
     const isMac = process.platform === 'darwin';
 
     mainWindow = new BrowserWindow({
-        width: 1440,
-        height: 900,
+        width: 1480,
+        height: 920,
         minWidth: 1024,
         minHeight: 640,
         webPreferences: {
@@ -38,9 +41,9 @@ function createWindow() {
             preload: path.join(__dirname, 'preload.js'),
         },
         ...(isMac ? { titleBarStyle: 'hiddenInset' } : {}),
-        backgroundColor: '#0d0d0d',
+        backgroundColor: '#050508',
         show: false,
-        title: 'Open Generative AI',
+        title: 'Dreamfield-Studio',
     });
 
     const indexPath = path.join(__dirname, '../dist/index.html');
@@ -71,13 +74,21 @@ app.whenReady().then(() => {
     createWindow();
 
     try {
+        registerStorageManager();
+        registerCloudStorage();
+        registerHttpProxy();
+    } catch (err) {
+        console.error('Failed to register Dreamfield storage/cloud/http handlers:', err);
+    }
+
+    try {
         registerLocalInference();
         registerWan2gp();
     } catch (err) {
         console.error('Failed to register local-ai/wan2gp handlers:', err);
         dialog.showErrorBox(
             'Local AI features unavailable',
-            `Open Generative AI started, but local model support failed to initialize:\n\n${err.message}`
+            `Dreamfield-Studio started, but local model support failed to initialize:\n\n${err.message}`
         );
     }
 
