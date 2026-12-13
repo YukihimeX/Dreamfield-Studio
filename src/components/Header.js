@@ -122,7 +122,7 @@ export function Header(navigate) {
 
     const balanceMenu = document.createElement('div');
     balanceMenu.id = 'header-balance-dropdown';
-    balanceMenu.className = 'hidden absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl bg-[#0e0e16]/98 border border-white/15 shadow-4xl p-4 z-[110] backdrop-blur-2xl text-xs text-white';
+    balanceMenu.className = 'hidden absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl bg-[#0e0e16] border border-white/15 shadow-4xl p-4 z-[110] text-xs text-white';
 
     let latestSnapshot = getCachedBalances();
     let balanceLoading = false;

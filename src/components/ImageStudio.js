@@ -542,6 +542,9 @@ export function ImageStudio() {
         updateGenerateButtonLabel();
         schedulePersist();
     };
+    textarea.onblur = () => {
+        setTimeout(() => atSuggestBox.classList.add('hidden'), 150);
+    };
     textarea.onkeydown = (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
             e.preventDefault();
