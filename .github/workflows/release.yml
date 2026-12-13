@@ -1,4 +1,4 @@
-name: Build & Release Desktop (Windows, macOS, Linux)
+name: Build & Release All Platforms (PC + Mobile)
 
 on:
   push:
@@ -9,15 +9,15 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'Attach installers to a GitHub Release (false = build artifacts only)'
+        description: 'Publish all platform files directly to GitHub Releases'
         required: false
-        default: 'false'
+        default: 'true'
         type: choice
         options:
-          - 'false'
           - 'true'
+          - 'false'
       release_tag:
-        description: 'Tag name for manual release (e.g. v2.2.0)'
+        description: 'Tag name for manual release (e.g. v2.3.0)'
         required: false
         default: ''
         type: string
@@ -26,6 +26,9 @@ permissions:
   contents: write
 
 jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # 1. WINDOWS (x64 Setup Installer .exe + Standalone Portable .exe)
+  # ───────────────────────────────────────────────────────────────────────────
   build-windows:
     name: Windows (x64 Setup & Portable .exe)
     runs-on: windows-latest
@@ -37,20 +40,21 @@ jobs:
           cache: 'npm'
       - run: npm install --workspaces=false --no-audit --no-fund
       - run: npm test
-      - name: Build Windows .exe
+      - name: Build Windows Setup & Portable .exe
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run electron:build:win
-      - uses: actions/upload-artifact@v4
+      - name: Upload Windows .exe installers
+        uses: actions/upload-artifact@v4
         with:
           name: release-windows-x64
-          path: |
-            release/*.exe
-            release/*.blockmap
-            release/latest.yml
+          path: release/*.exe
           if-no-files-found: error
 
+  # ───────────────────────────────────────────────────────────────────────────
+  # 2. macOS (Apple Silicon arm64 .dmg + Intel x64 .dmg)
+  # ───────────────────────────────────────────────────────────────────────────
   build-macos:
     name: macOS (Apple Silicon arm64 & Intel x64 .dmg)
     runs-on: macos-latest
@@ -62,20 +66,21 @@ jobs:
           cache: 'npm'
       - run: npm install --workspaces=false --no-audit --no-fund
       - run: npm test
-      - name: Build macOS Apple Silicon & Intel .dmg
+      - name: Build macOS arm64 & x64 .dmg
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run electron:build
-      - uses: actions/upload-artifact@v4
+      - name: Upload macOS .dmg installers
+        uses: actions/upload-artifact@v4
         with:
-          name: release-macos-universal
-          path: |
-            release/*.dmg
-            release/*.blockmap
-            release/latest-mac.yml
+          name: release-macos-dmg
+          path: release/*.dmg
           if-no-files-found: error
 
+  # ───────────────────────────────────────────────────────────────────────────
+  # 3. LINUX (x64 .AppImage + .deb)
+  # ───────────────────────────────────────────────────────────────────────────
   build-linux:
     name: Linux (x64 AppImage & .deb)
     runs-on: ubuntu-latest
@@ -92,45 +97,170 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run electron:build:linux
-      - uses: actions/upload-artifact@v4
+      - name: Upload Linux .AppImage and .deb
+        uses: actions/upload-artifact@v4
         with:
           name: release-linux-x64
           path: |
             release/*.AppImage
             release/*.deb
-            release/latest-linux.yml
           if-no-files-found: error
 
-  publish-release:
-    name: Publish Multi-OS GitHub Release
-    needs: [build-windows, build-macos, build-linux]
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.create_release == 'true' && inputs.release_tag != '')
+  # ───────────────────────────────────────────────────────────────────────────
+  # 4. ANDROID (Universal Native Capacitor .apk from Mobile branch)
+  # ───────────────────────────────────────────────────────────────────────────
+  build-android:
+    name: Android (Universal .apk)
     runs-on: ubuntu-latest
     steps:
-      - name: Download all OS release artifacts
+      - name: Checkout Mobile branch
+        uses: actions/checkout@v4
+        with:
+          ref: Mobile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: npm install --workspaces=false --no-audit --no-fund
+      - run: npm run vite:build
+      - name: Scaffold Capacitor Android & Build APK
+        run: |
+          npm install --workspaces=false --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: Stage versioned Android APK
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p release-mobile
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-mobile/Dreamfield-Studio-Android-${VERSION}-universal.apk"
+          ls -lh release-mobile/
+      - name: Upload Android .apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-apk
+          path: release-mobile/*.apk
+          if-no-files-found: error
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 5. iOS (Unsigned Capacitor .ipa for AltStore / SideStore / Sideloadly)
+  # ───────────────────────────────────────────────────────────────────────────
+  build-ios:
+    name: iOS (Unsigned .ipa)
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout Mobile branch
+        uses: actions/checkout@v4
+        with:
+          ref: Mobile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm install --workspaces=false --no-audit --no-fund
+      - run: npm run vite:build
+      - name: Scaffold Capacitor iOS & Build Unsigned IPA
+        run: |
+          ROOT_DIR="$PWD"
+          VERSION=$(node -p "require('./package.json').version")
+          npm install --workspaces=false --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
+          npx cap add ios
+          npx cap sync ios
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            XCODE_TARGET=(-workspace ios/App/App.xcworkspace)
+          else
+            XCODE_TARGET=(-project ios/App/App.xcodeproj)
+          fi
+          xcodebuild \
+            "${XCODE_TARGET[@]}" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -archivePath "$ROOT_DIR/build-ios/App.xcarchive" \
+            archive
+          mkdir -p "$ROOT_DIR/build-ios/Payload" "$ROOT_DIR/release-mobile"
+          cp -R "$ROOT_DIR/build-ios/App.xcarchive/Products/Applications/App.app" "$ROOT_DIR/build-ios/Payload/"
+          (cd "$ROOT_DIR/build-ios" && zip -qr "$ROOT_DIR/release-mobile/Dreamfield-Studio-iOS-${VERSION}-unsigned.ipa" Payload)
+          ls -lh "$ROOT_DIR/release-mobile/"
+      - name: Upload iOS .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ios-ipa
+          path: release-mobile/*.ipa
+          if-no-files-found: ignore
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 6. AUTO-PUBLISH GITHUB RELEASE (Individual Per-OS & Mobile Assets — No Full Zip!)
+  # ───────────────────────────────────────────────────────────────────────────
+  publish-release:
+    name: Publish GitHub Release (PC + Mobile)
+    needs: [build-windows, build-macos, build-linux, build-android, build-ios]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success' || needs.build-linux.result == 'success' || needs.build-android.result == 'success') && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.create_release == 'true' && inputs.release_tag != ''))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all individual platform installers
         uses: actions/download-artifact@v4
         with:
           path: all-releases
           merge-multiple: true
 
-      - name: List collected installers
+      - name: Verify collected per-platform release files
         run: ls -lh all-releases/
 
-      - name: Attach all OS installers to GitHub Release (tag / published release)
+      - name: Generate categorized Release Notes
+        id: notes
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}"
+          VER="${TAG#v}"
+          cat <<EOF > release-body.md
+          ## ✨ Dreamfield-Studio ${TAG} — PC & Mobile Release
+
+          Download the exact standalone file for your device & operating system below (no giant full zip required):
+
+          | Platform / Device | File | Notes |
+          |---|---|---|
+          | **Windows (x64 Installer)** | \`Dreamfield-Studio-Setup-${VER}-x64.exe\` | Standard Windows installer |
+          | **Windows (x64 Portable)** | \`Dreamfield-Studio-Portable-${VER}-x64.exe\` | Single-file portable — no installation |
+          | **macOS (Apple Silicon M1–M4)** | \`Dreamfield-Studio-macOS-${VER}-arm64.dmg\` | Native ARM64 build |
+          | **macOS (Intel x64)** | \`Dreamfield-Studio-macOS-${VER}-x64.dmg\` | Intel Mac build |
+          | **Linux (x64 AppImage)** | \`Dreamfield-Studio-Linux-${VER}-x64.AppImage\` | Universal Linux portable executable |
+          | **Linux (Ubuntu / Debian x64)** | \`Dreamfield-Studio-Linux-${VER}-x64.deb\` | Debian / Ubuntu package |
+          | **Android (Native App)** | \`Dreamfield-Studio-Android-${VER}-universal.apk\` | Direct APK install (CapacitorHttp bypasses CORS) |
+          | **iOS (Sideload IPA)** | \`Dreamfield-Studio-iOS-${VER}-unsigned.ipa\` | Unsigned IPA for AltStore / SideStore / Sideloadly |
+          | **iOS & Android (Instant PWA)** | [Open Mobile Web App ↗](https://yukihimex.github.io/Dreamfield-Studio/) | Zero sideloading: Safari → *Add to Home Screen* or Chrome → *Install App* |
+
+          ---
+          EOF
+
+      - name: Publish Release & Attach Individual Platform Files (Tag / Release)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
+          name: Dreamfield-Studio ${{ github.ref_name }}
+          body_path: release-body.md
+          append_body: false
           files: all-releases/*
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Create & Attach Multi-OS Release (manual workflow_dispatch)
+      - name: Create & Publish Release (Manual workflow_dispatch)
         if: github.event_name == 'workflow_dispatch' && inputs.create_release == 'true' && inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag }}
           name: Dreamfield-Studio ${{ inputs.release_tag }}
+          body_path: release-body.md
           files: all-releases/*
           generate_release_notes: true
         env:

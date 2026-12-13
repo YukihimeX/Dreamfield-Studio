@@ -3,7 +3,7 @@
   "description": "Dreamfield-Studio — Desktop AI image, video, cinema and lip sync studio with multi-provider APIs, batch queue, local auto-save, and cloud sync",
   "homepage": "https://github.com/YukihimeX/Dreamfield-Studio",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "license": "MIT",
   "workspaces": [
     "packages/studio",
@@ -63,7 +63,7 @@
     ],
     "mac": {
       "category": "public.app-category.graphics-design",
-      "icon": "public/banner.png",
+      "icon": "build/icon.png",
       "gatekeeperAssess": false,
       "artifactName": "${productName}-macOS-${version}-${arch}.${ext}",
       "target": [
@@ -77,7 +77,7 @@
       ]
     },
     "win": {
-      "icon": "public/banner.png",
+      "icon": "build/icon.png",
       "signAndEditExecutable": false,
       "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
       "target": [
@@ -104,7 +104,7 @@
       "include": "build/installer.nsh"
     },
     "linux": {
-      "icon": "public/banner.png",
+      "icon": "build/icon.png",
       "category": "Utility",
       "maintainer": "Dreamfield-Studio",
       "artifactName": "${productName}-Linux-${version}-${arch}.${ext}",
