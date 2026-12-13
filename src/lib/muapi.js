@@ -80,6 +80,9 @@ export class MuapiClient {
         if (params.seed && params.seed !== -1) {
             finalPayload.seed = params.seed;
         }
+        if (typeof params.enable_safety_checker === 'boolean') {
+            finalPayload.enable_safety_checker = params.enable_safety_checker;
+        }
 
         console.log('[Muapi] Requesting:', url);
         console.log('[Muapi] Payload:', finalPayload);
@@ -239,6 +242,9 @@ export class MuapiClient {
         if (params.aspect_ratio) finalPayload.aspect_ratio = params.aspect_ratio;
         if (params.resolution) finalPayload.resolution = params.resolution;
         if (params.quality) finalPayload.quality = params.quality;
+        if (typeof params.enable_safety_checker === 'boolean') {
+            finalPayload.enable_safety_checker = params.enable_safety_checker;
+        }
 
         console.log('[Muapi] I2I Request:', url);
         console.log('[Muapi] I2I Payload:', finalPayload);

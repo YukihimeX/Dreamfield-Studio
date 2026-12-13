@@ -337,6 +337,7 @@ export async function generateImageUnified(params) {
             images_list: params.images_list,
             image_url: params.images_list?.[0] || params.image_url,
             aspect_ratio: params.aspect_ratio,
+            enable_safety_checker: Boolean(params.enable_safety_checker),
             onRequestId: params.onRequestId,
         };
         const qField = getQualityFieldForI2IModel(params.model);
@@ -349,6 +350,7 @@ export async function generateImageUnified(params) {
         prompt: params.prompt,
         aspect_ratio: params.aspect_ratio,
         seed: params.seed,
+        enable_safety_checker: Boolean(params.enable_safety_checker),
         onRequestId: params.onRequestId,
     };
     const qField = getQualityFieldForModel(params.model);

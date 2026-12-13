@@ -9,6 +9,7 @@ import {
     getProviderApiKey,
     getFavoriteModelKeys,
     toggleFavoriteModelKey,
+    getDefaultSafetyChecker,
 } from '../lib/providers/providerStore.js';
 import {
     listGalleryItems,
@@ -68,16 +69,19 @@ export function ImageStudio() {
         referenceStrength: Number.isFinite(saved.referenceStrength) ? saved.referenceStrength : 50,
         lora: saved.lora || '',
         loraWeight: Number.isFinite(saved.loraWeight) ? saved.loraWeight : 1.0,
+        enableSafetyChecker: typeof saved.enableSafetyChecker === 'boolean' ? saved.enableSafetyChecker : getDefaultSafetyChecker(),
         referenceImages: Array.isArray(saved.referenceImages) ? saved.referenceImages : [], // [{ url, thumbnail, name }]
         useReferences: saved.useReferences !== false,
         composerCollapsed: false,
         showAdvanced: false,
         showTools: false,
-        // Gallery filters
+        // Gallery filters & bulk select
         searchQuery: '',
         onlyFavorites: false,
         galleryProviderFilter: 'all',
         gridDensity: 'md', // 'sm' | 'md' | 'lg'
+        selectMode: false,
+        selectedIds: new Set(),
         // Model picker filter state
         pickerProviderTab: 'all',
         pickerModeFilter: 'all', // 'all' | 't2i' | 'i2i' | 'fav'
@@ -109,6 +113,7 @@ export function ImageStudio() {
                 referenceStrength: state.referenceStrength,
                 lora: state.lora,
                 loraWeight: state.loraWeight,
+                enableSafetyChecker: state.enableSafetyChecker,
                 referenceImages: state.referenceImages,
                 useReferences: state.useReferences,
             });
@@ -199,6 +204,11 @@ export function ImageStudio() {
                 <button type="button" data-density="lg" class="density-btn px-2 py-1 rounded-lg text-white/50 hover:text-white">L</button>
             </div>
 
+            <!-- Bulk Select Mode -->
+            <button id="gal-select-btn" type="button" class="px-2.5 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-bold text-white/70 hover:text-white transition-all" title="Select multiple images for bulk download or delete">
+                ☑ Select
+            </button>
+
             <!-- Auto-save folder status pill -->
             <button id="gal-autosave-btn" type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-bold text-white/70 hover:text-white transition-all" title="Local Auto-Save & Cloud Storage Settings">
                 <span id="gal-autosave-dot" class="w-1.5 h-1.5 rounded-full bg-white/30"></span>
@@ -207,6 +217,25 @@ export function ImageStudio() {
         </div>
     `;
     container.appendChild(toolbar);
+
+    // Bulk Selection Action Bar (shown when Select Mode is active)
+    const bulkBar = document.createElement('div');
+    bulkBar.id = 'gal-bulk-bar';
+    bulkBar.className = 'hidden w-full px-4 md:px-6 py-2 bg-primary/10 border-b border-primary/25 items-center justify-between gap-2 text-xs shrink-0 z-20';
+    bulkBar.innerHTML = `
+        <div class="flex items-center gap-3">
+            <span id="bulk-count" class="font-black text-primary">0 selected</span>
+            <button id="bulk-select-all" type="button" class="text-[11px] font-bold text-white/80 hover:text-white underline">Select All</button>
+            <button id="bulk-clear" type="button" class="text-[11px] font-bold text-white/55 hover:text-white">Clear</button>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="bulk-download" type="button" class="px-3 py-1.5 rounded-lg bg-primary text-black font-black text-[11px] hover:brightness-110">↓ Download Selected</button>
+            <button id="bulk-fav" type="button" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 font-bold text-[11px]">★ Favorite</button>
+            <button id="bulk-delete" type="button" class="px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/40 border border-red-500/30 text-red-200 font-bold text-[11px]">🗑 Delete</button>
+            <button id="bulk-done" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/70 font-bold text-[11px]">Done</button>
+        </div>
+    `;
+    container.appendChild(bulkBar);
 
     // =========================================================================
     // 2. MAIN GALLERY GRID AREA
@@ -324,6 +353,15 @@ export function ImageStudio() {
                     <span id="adv-ref-val" class="text-primary font-bold">50%</span>
                 </div>
                 <input id="adv-ref-strength" type="range" min="0" max="100" step="5" class="w-full accent-primary cursor-pointer">
+            </div>
+            <div class="md:col-span-2 lg:col-span-3 pt-2 border-t border-white/10">
+                <label class="flex items-center justify-between cursor-pointer bg-white/[0.03] border border-white/10 rounded-xl px-3.5 py-2.5 hover:border-white/20 transition-all">
+                    <div>
+                        <span class="font-bold text-white">Enable Safety Checker</span>
+                        <span class="text-[10px] text-white/45 ml-2">Disabled by default — sends <code class="text-white/65">enable_safety_checker: false</code> to supported providers</span>
+                    </div>
+                    <input id="adv-safety-checker" type="checkbox" class="w-4 h-4 accent-primary cursor-pointer">
+                </label>
             </div>
         </div>
     `;
@@ -724,6 +762,8 @@ export function ImageStudio() {
         if (refStrEl) refStrEl.value = String(state.referenceStrength);
         const refStrVal = advancedDrawer.querySelector('#adv-ref-val');
         if (refStrVal) refStrVal.textContent = `${state.referenceStrength}%`;
+        const safetyEl = advancedDrawer.querySelector('#adv-safety-checker');
+        if (safetyEl) safetyEl.checked = Boolean(state.enableSafetyChecker);
 
         advancedDrawer.querySelectorAll('.adv-style-btn').forEach((btn) => {
             const active = btn.dataset.style === state.style;
@@ -760,6 +800,7 @@ export function ImageStudio() {
     advancedDrawer.querySelector('#adv-lora').oninput = (e) => { state.lora = e.target.value.trim(); schedulePersist(); };
     advancedDrawer.querySelector('#adv-lora-weight').oninput = (e) => { state.loraWeight = parseFloat(e.target.value) || 1.0; schedulePersist(); };
     advancedDrawer.querySelector('#adv-ref-strength').oninput = (e) => { state.referenceStrength = parseInt(e.target.value, 10) || 50; syncComposerUI(); schedulePersist(); };
+    advancedDrawer.querySelector('#adv-safety-checker').onchange = (e) => { state.enableSafetyChecker = e.target.checked; schedulePersist(); };
     advancedDrawer.querySelectorAll('.adv-style-btn').forEach((btn) => {
         btn.onclick = () => { state.style = btn.dataset.style; syncComposerUI(); schedulePersist(); };
     });
@@ -1135,6 +1176,7 @@ export function ImageStudio() {
             reference_strength: state.referenceStrength,
             lora: state.lora || undefined,
             lora_weight: state.loraWeight,
+            enable_safety_checker: Boolean(state.enableSafetyChecker),
             images_list: refs.map((r) => r.url || r).filter(Boolean),
             image_url: refs[0]?.url || refs[0] || undefined,
             referenceImages: refs.map((r) => ({ url: r.url || r, thumbnail: r.thumbnail || r.url || r, name: r.name || '' })),
@@ -1309,16 +1351,30 @@ export function ImageStudio() {
         });
 
         // ── 2. Render Finished Gallery Cards (Higgsfield-style) ──
+        bulkBar.classList.toggle('hidden', !state.selectMode);
+        bulkBar.classList.toggle('flex', state.selectMode);
+        const bulkCountEl = bulkBar.querySelector('#bulk-count');
+        if (bulkCountEl) bulkCountEl.textContent = `${state.selectedIds.size} selected`;
+
         filtered.forEach((item, idx) => {
             const pMeta = getProviderMeta(item.provider || 'muapi');
             const imgSrc = item.fileUrl || item.url;
+            const isChecked = state.selectMode && state.selectedIds.has(item.id);
             const card = document.createElement('div');
-            card.className = 'group relative aspect-square rounded-2xl overflow-hidden bg-[#0e0e15] border border-white/10 hover:border-primary/50 transition-all cursor-pointer shadow-lg';
+            card.className = `group relative aspect-square rounded-2xl overflow-hidden bg-[#0e0e15] border transition-all cursor-pointer shadow-lg ${
+                isChecked ? 'border-primary ring-2 ring-primary/40' : 'border-white/10 hover:border-primary/50'
+            }`;
             card.innerHTML = `
                 <img src="${escapeHtml(imgSrc)}" loading="lazy" alt="${escapeHtml(item.prompt)}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105">
 
+                ${state.selectMode ? `
+                    <div class="absolute top-2.5 left-2.5 z-20 w-6 h-6 rounded-lg border-2 flex items-center justify-center font-black text-xs transition-all ${
+                        isChecked ? 'bg-primary border-primary text-black' : 'bg-black/60 border-white/50 text-transparent'
+                    }">✓</div>
+                ` : ''}
+
                 <!-- Top Bar Badges -->
-                <div class="absolute top-2 left-2 right-2 flex items-center justify-between gap-1 pointer-events-none">
+                <div class="absolute top-2 ${state.selectMode ? 'left-10' : 'left-2'} right-2 flex items-center justify-between gap-1 pointer-events-none">
                     <div class="flex items-center gap-1 min-w-0 bg-black/65 backdrop-blur-md px-2 py-0.5 rounded-lg border border-white/10">
                         <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${pMeta.color}"></span>
                         <span class="text-[10px] font-bold text-white/90 truncate max-w-[110px]">${escapeHtml(item.modelName || item.model)}</span>
@@ -1373,10 +1429,17 @@ export function ImageStudio() {
                 e.stopPropagation();
                 await deleteGalleryItem(item.id);
                 galleryItems = galleryItems.filter((g) => g.id !== item.id);
+                state.selectedIds.delete(item.id);
                 renderGallery();
             };
 
             card.onclick = () => {
+                if (state.selectMode) {
+                    if (state.selectedIds.has(item.id)) state.selectedIds.delete(item.id);
+                    else state.selectedIds.add(item.id);
+                    renderGallery();
+                    return;
+                }
                 openGalleryLightbox({
                     items: filtered,
                     initialIndex: idx,
@@ -1405,7 +1468,7 @@ export function ImageStudio() {
     }
 
     // =========================================================================
-    // TOOLBAR FILTERS & STORAGE STATUS INDICATOR
+    // TOOLBAR FILTERS, BULK SELECT & KEYBOARD SHORTCUTS
     // =========================================================================
     function refreshProviderFilterOptions() {
         const sel = toolbar.querySelector('#gal-provider-filter');
@@ -1467,10 +1530,69 @@ export function ImageStudio() {
             renderGallery();
         };
     });
+    toolbar.querySelector('#gal-select-btn').onclick = (e) => {
+        state.selectMode = !state.selectMode;
+        if (!state.selectMode) state.selectedIds.clear();
+        e.currentTarget.classList.toggle('border-primary/50', state.selectMode);
+        e.currentTarget.classList.toggle('text-primary', state.selectMode);
+        renderGallery();
+    };
+    bulkBar.querySelector('#bulk-select-all').onclick = () => {
+        getFilteredGallery().forEach((it) => state.selectedIds.add(it.id));
+        renderGallery();
+    };
+    bulkBar.querySelector('#bulk-clear').onclick = () => {
+        state.selectedIds.clear();
+        renderGallery();
+    };
+    bulkBar.querySelector('#bulk-done').onclick = () => {
+        state.selectMode = false;
+        state.selectedIds.clear();
+        toolbar.querySelector('#gal-select-btn')?.classList.remove('border-primary/50', 'text-primary');
+        renderGallery();
+    };
+    bulkBar.querySelector('#bulk-download').onclick = () => {
+        const chosen = galleryItems.filter((it) => state.selectedIds.has(it.id));
+        chosen.forEach((it, idx) => {
+            setTimeout(() => downloadImage(it.fileUrl || it.url, `dreamfield-${it.id || idx}.png`), idx * 180);
+        });
+    };
+    bulkBar.querySelector('#bulk-fav').onclick = async () => {
+        const chosen = galleryItems.filter((it) => state.selectedIds.has(it.id));
+        for (const it of chosen) {
+            it.favorite = true;
+            await updateGalleryItem(it.id, { favorite: true });
+        }
+        renderGallery();
+    };
+    bulkBar.querySelector('#bulk-delete').onclick = async () => {
+        const count = state.selectedIds.size;
+        if (!count || !confirm(`Delete ${count} selected image${count > 1 ? 's' : ''} from gallery?`)) return;
+        for (const id of Array.from(state.selectedIds)) {
+            await deleteGalleryItem(id);
+        }
+        galleryItems = galleryItems.filter((g) => !state.selectedIds.has(g.id));
+        state.selectedIds.clear();
+        renderGallery();
+    };
+
     toolbar.querySelector('#gal-clear-failed').onclick = () => imageQueue.clearFailed();
     toolbar.querySelector('#gal-autosave-btn').onclick = () => {
         document.body.appendChild(SettingsModal(() => refreshStorageStatusBadge(), 'storage'));
     };
+
+    // Pro keyboard shortcuts: Ctrl+K / Cmd+K opens searchable Model Picker; "/" focuses gallery search
+    window.addEventListener('keydown', (e) => {
+        if (container.offsetParent === null) return; // hidden tab
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            if (activePopover === 'model') closePopover();
+            else openModelPicker();
+        } else if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+            e.preventDefault();
+            toolbar.querySelector('#gal-search')?.focus();
+        }
+    });
 
     // =========================================================================
     // LIVE SUBSCRIPTIONS & INITIAL LOAD

@@ -272,6 +272,7 @@ export async function generateCustomImage(providerId, params) {
         const payload = {
             model: params.model,
             prompt: params.prompt || '',
+            enable_safety_checker: Boolean(params.enable_safety_checker),
             ...(params.aspect_ratio ? { aspect_ratio: params.aspect_ratio } : {}),
             ...(params.resolution ? { resolution: params.resolution } : {}),
             ...(params.negative_prompt ? { negative_prompt: params.negative_prompt } : {}),

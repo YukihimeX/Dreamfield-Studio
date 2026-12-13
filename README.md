@@ -12,7 +12,9 @@ Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **
 - **Always-Visible Gallery Workspace**: Replaced the single-image canvas takeover and narrow history strip with a responsive, searchable Gallery grid (`S / M / L` density, provider filter, `★` favorites filter) backed by **IndexedDB** (with automatic migration of legacy `muapi_history` items).
 - **Concurrent Batch & Queue Engine**: Pick `1× / 2× / 3× / 4×` directly on the composer bar and queue as many independent jobs as you want without locking the prompt box (configurable 1–8 concurrent API jobs). Active jobs appear immediately as live shimmer cards with elapsed timers, progress bars, cancel (`✕`), and one-click retry on failure.
 - **Zero-Loss Model Swapping & Persistent Drafts**: Swapping models, switching providers, or attaching/pausing reference images (supports drag-and-drop and `Ctrl+V` clipboard paste) **never wipes** your prompt, negative prompt, seed, steps, CFG, LoRA, or input images — and persists across tab switches and app restarts.
-- **Full Lightbox Inspector & 1-Click Reuse**: Click any image or video for a split-view inspector (`← / → / Esc`) displaying full metadata, with one-click **↻ Reuse Prompt & All Settings**, **Prompt Only**, **🖼 Use as Reference (I2I)**, **⚡ Queue Variant**, **📂 Show in Folder**, and **☁ Upload Now**.
+- **Full Lightbox Inspector, Before/After Compare & Bulk Actions**: Click any image or video for a split-view inspector (`← / → / Esc`) with an interactive **Before / After Slider** for Image-to-Image comparisons, one-click **↻ Reuse Prompt & All Settings**, **Prompt Only**, **🖼 Use as Reference (I2I)**, **⚡ Queue Variant**, **📂 Show in Folder**, and **☁ Upload Now**. Use **☑ Select** in the gallery toolbar for bulk download, bulk favorite, or bulk delete, plus `Ctrl+K` (model picker) and `/` (gallery search) shortcuts.
+- **Enable Safety Checker Toggle (Off by Default)**: Configurable in both Image/Video controls and **Settings → API Providers** (disabled by default, explicitly sending `enable_safety_checker: false` to WaveSpeedAI, Muapi, and compatible custom providers).
+- **1-Click Settings Backup (JSON Export / Import)**: Easily transfer your custom API providers, favorite models, and preferences between Windows, macOS, Linux, and the `Mobile` branch.
 
 ### 2. Multi-Provider API Support (WaveSpeedAI, Siray.ai, Muapi & Custom APIs)
 - **WaveSpeedAI (`api.wavespeed.ai/api/v3`)**: Native T2I, I2I, T2V, and I2V client with curated defaults, one-click **↻ Sync Live Models** (`GET /api/v3/models`), signed direct media upload (`POST /api/v3/media/uploads`), and async prediction polling.
@@ -31,28 +33,31 @@ Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **
   - **S3-Compatible Storage** (Cloudflare R2, AWS S3, Backblaze B2, MinIO, Wasabi via native AWS Signature V4)
   - **WebDAV** (Nextcloud, OwnCloud, Synology NAS, Koofr, Jianguoyun)
 
-### 4. Full Rebrand & Automated Windows `.exe` Packaging
-- Rebranded Electron window titles, installer paths (`$LOCALAPPDATA\Dreamfield-Studio`), executable name (`Dreamfield-Studio.exe`), Linux `.deb`/AppArmor config, header wordmark, and EN/ZH localization.
-- Added both **NSIS Installer** (`Dreamfield-Studio-Setup-<version>-x64.exe`) and **Portable** (`Dreamfield-Studio-Portable-<version>-x64.exe`) Windows build targets, plus automated GitHub Actions release builds (`.github/workflows/release-windows.yml`).
+### 4. Multi-OS Desktop Releases & Mobile Branch
+- Rebranded Electron window titles, installer paths (`$LOCALAPPDATA\Dreamfield-Studio`), executable name (`Dreamfield-Studio.exe`), macOS/Linux bundles, header wordmark, and EN/ZH localization.
+- Automated multi-OS GitHub Actions release builds (`.github/workflows/release.yml`) for **Windows x64** (Setup `.exe` + Portable `.exe`), **macOS** (Apple Silicon `arm64` + Intel `x64` `.dmg`), and **Linux x64** (`.AppImage` + `.deb`).
+- Dedicated **`Mobile`** branch optimized for Android & iOS (installable PWA + Capacitor-ready + touch bottom navigation + swipeable lightbox + direct mobile Google Drive / S3 / WebDAV cloud sync + native Share Sheet).
 
 ---
 
-## 📦 Building & Releasing the Windows `.exe`
+## 📦 Building & Releasing Desktop Apps (Windows, macOS, Linux)
 
-### Option A: Automatic GitHub Actions Release (Recommended)
-This repo includes [`.github/workflows/release-windows.yml`](.github/workflows/release-windows.yml), which automatically builds and attaches both the Windows Installer `.exe` and Portable `.exe` whenever you:
+### Option A: Automatic Multi-OS GitHub Actions Release (Recommended)
+This repo includes [`.github/workflows/release.yml`](.github/workflows/release.yml), which automatically builds and attaches **Windows (`.exe` Setup + Portable)**, **macOS (Apple Silicon `arm64` + Intel `x64` `.dmg`)**, and **Linux (`.AppImage` + `.deb`)** whenever you:
 1. **Create & publish a GitHub Release** (e.g., `v2.2.0`), or push a version tag:
    ```bash
    git tag v2.2.0
    git push origin v2.2.0
    ```
-2. Or go to **GitHub → Actions → Build & Release Windows (.exe) → Run workflow** to build on demand.
+2. Or go to **GitHub → Actions → Build & Release Desktop (Windows, macOS, Linux) → Run workflow** to build on demand.
 
-### Option B: Build Locally on Windows
+### Option B: Build Locally
 ```bash
 npm install --workspaces=false
-npm run electron:build:win           # Builds Setup Installer (.exe) + Portable (.exe) in release/
-npm run electron:build:win:portable  # Builds only the single-file Portable .exe
+npm run electron:build:win           # Windows: Setup Installer (.exe) + Portable (.exe)
+npm run electron:build:win:portable  # Windows: Single-file Portable .exe only
+npm run electron:build               # macOS: Apple Silicon (arm64) + Intel (x64) .dmg
+npm run electron:build:linux         # Linux: AppImage + .deb
 npm run electron:dev                 # Run desktop app locally in development
 ```
 

@@ -26,7 +26,9 @@
     "vite:dev": "vite",
     "vite:build": "vite build",
     "electron:dev": "npm run vite:build && electron .",
-    "electron:build": "vite build && electron-builder --mac",
+    "electron:build": "vite build && electron-builder --mac --arm64 --x64",
+    "electron:build:mac:arm64": "vite build && electron-builder --mac --arm64",
+    "electron:build:mac:x64": "vite build && electron-builder --mac --x64",
     "electron:build:win": "vite build && electron-builder --win",
     "electron:build:win:portable": "vite build && electron-builder --win portable",
     "electron:build:linux": "vite build && electron-builder --linux",
@@ -63,6 +65,7 @@
       "category": "public.app-category.graphics-design",
       "icon": "public/banner.png",
       "gatekeeperAssess": false,
+      "artifactName": "${productName}-macOS-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "dmg",
@@ -104,6 +107,7 @@
       "icon": "public/banner.png",
       "category": "Utility",
       "maintainer": "Dreamfield-Studio",
+      "artifactName": "${productName}-Linux-${version}-${arch}.${ext}",
       "extraFiles": [
         {
           "from": "build/linux/apparmor.profile",

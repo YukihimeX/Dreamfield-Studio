@@ -11,6 +11,7 @@ const KEYS = {
     SYNCED_MODELS: 'dreamfield_synced_models',
     FAVORITE_MODELS: 'dreamfield_favorite_models',
     QUEUE_CONCURRENCY: 'dreamfield_queue_concurrency',
+    SAFETY_CHECKER_DEFAULT: 'dreamfield_enable_safety_checker',
 };
 
 function safeStorage() {
@@ -148,4 +149,64 @@ export function setQueueConcurrency(n) {
     const clamped = Math.min(8, Math.max(1, parseInt(n, 10) || 4));
     ls.setItem(KEYS.QUEUE_CONCURRENCY, String(clamped));
     emitProvidersUpdated();
+}
+
+export function getDefaultSafetyChecker() {
+    const ls = safeStorage();
+    if (!ls) return false;
+    return ls.getItem(KEYS.SAFETY_CHECKER_DEFAULT) === 'true';
+}
+
+export function setDefaultSafetyChecker(enabled) {
+    const ls = safeStorage();
+    if (!ls) return;
+    ls.setItem(KEYS.SAFETY_CHECKER_DEFAULT, enabled ? 'true' : 'false');
+    emitProvidersUpdated();
+}
+
+/**
+ * Exports provider configs (excluding secrets unless includeKeys=true),
+ * favorite models, concurrency, and safety checker preference for cross-device sync.
+ */
+export function exportSettingsBackup({ includeKeys = false } = {}) {
+    return JSON.stringify({
+        app: 'Dreamfield-Studio',
+        version: '2.2',
+        exportedAt: new Date().toISOString(),
+        queueConcurrency: getQueueConcurrency(),
+        enableSafetyChecker: getDefaultSafetyChecker(),
+        favoriteModels: Array.from(getFavoriteModelKeys()),
+        customProviders: getCustomProviders().map((p) => (
+            includeKeys ? p : { ...p, apiKey: '' }
+        )),
+        ...(includeKeys ? {
+            keys: {
+                muapi: getProviderApiKey('muapi'),
+                wavespeed: getProviderApiKey('wavespeed'),
+                siray: getProviderApiKey('siray'),
+            },
+        } : {}),
+    }, null, 2);
+}
+
+export function importSettingsBackup(jsonString) {
+    const data = JSON.parse(jsonString);
+    if (!data || typeof data !== 'object') throw new Error('Invalid backup JSON');
+    if (Number.isFinite(data.queueConcurrency)) setQueueConcurrency(data.queueConcurrency);
+    if (typeof data.enableSafetyChecker === 'boolean') setDefaultSafetyChecker(data.enableSafetyChecker);
+    if (Array.isArray(data.favoriteModels)) {
+        writeJson(KEYS.FAVORITE_MODELS, data.favoriteModels);
+    }
+    if (Array.isArray(data.customProviders)) {
+        data.customProviders.forEach((cp) => {
+            if (cp?.baseUrl) saveCustomProvider(cp);
+        });
+    }
+    if (data.keys && typeof data.keys === 'object') {
+        if (data.keys.muapi) setProviderApiKey('muapi', data.keys.muapi);
+        if (data.keys.wavespeed) setProviderApiKey('wavespeed', data.keys.wavespeed);
+        if (data.keys.siray) setProviderApiKey('siray', data.keys.siray);
+    }
+    emitProvidersUpdated();
+    return true;
 }

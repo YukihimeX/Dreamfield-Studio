@@ -234,6 +234,7 @@ export async function generateWavespeedImage(params) {
 
     const payload = {
         prompt: params.prompt || '',
+        enable_safety_checker: Boolean(params.enable_safety_checker),
     };
 
     const props = modelMeta?.schemaProps || [];
@@ -297,7 +298,9 @@ export async function generateWavespeedVideo(params) {
     const apiPath = modelMeta?.apiPath || `/api/v3/${modelId}`;
     const url = apiPath.startsWith('http') ? apiPath : `https://api.wavespeed.ai${apiPath}`;
 
-    const payload = {};
+    const payload = {
+        enable_safety_checker: Boolean(params.enable_safety_checker),
+    };
     if (params.prompt) payload.prompt = params.prompt;
     if (params.aspect_ratio) payload.aspect_ratio = params.aspect_ratio;
     if (params.duration) payload.duration = Number(params.duration);

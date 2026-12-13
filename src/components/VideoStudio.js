@@ -5,7 +5,7 @@ import {
     uploadFileForProvider,
     syncModelsForProvider,
 } from '../lib/providers/index.js';
-import { getProviderApiKey, getFavoriteModelKeys, toggleFavoriteModelKey } from '../lib/providers/providerStore.js';
+import { getProviderApiKey, getFavoriteModelKeys, toggleFavoriteModelKey, getDefaultSafetyChecker } from '../lib/providers/providerStore.js';
 import {
     listGalleryItems,
     updateGalleryItem,
@@ -48,6 +48,7 @@ export function VideoStudio() {
         aspectRatio: saved.aspectRatio || initModelObj?.aspectRatios?.[0] || '16:9',
         duration: saved.duration || initModelObj?.durations?.[0] || 5,
         resolution: saved.resolution || initModelObj?.resolutions?.[0] || '720p',
+        enableSafetyChecker: typeof saved.enableSafetyChecker === 'boolean' ? saved.enableSafetyChecker : getDefaultSafetyChecker(),
         startFrame: saved.startFrame || null, // { url, thumbnail, name }
         endFrame: saved.endFrame || null,
         searchQuery: '',
@@ -72,6 +73,7 @@ export function VideoStudio() {
                 aspectRatio: state.aspectRatio,
                 duration: state.duration,
                 resolution: state.resolution,
+                enableSafetyChecker: state.enableSafetyChecker,
                 startFrame: state.startFrame,
                 endFrame: state.endFrame,
             });
@@ -234,10 +236,19 @@ export function VideoStudio() {
     resSelect.className = 'bg-[#14141e] border border-white/10 rounded-xl px-2.5 py-2 text-xs font-bold text-white cursor-pointer';
     resSelect.onchange = (e) => { state.resolution = e.target.value; schedulePersist(); };
 
+    const safetyLabel = document.createElement('label');
+    safetyLabel.className = 'flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 text-[11px] font-bold text-white/70 cursor-pointer select-none';
+    safetyLabel.title = 'Enable Safety Checker (disabled by default)';
+    safetyLabel.innerHTML = `<input id="v-safety-check" type="checkbox" class="w-3.5 h-3.5 accent-primary cursor-pointer"><span>Safety</span>`;
+    const safetyCheckbox = safetyLabel.querySelector('#v-safety-check');
+    safetyCheckbox.checked = Boolean(state.enableSafetyChecker);
+    safetyCheckbox.onchange = (e) => { state.enableSafetyChecker = e.target.checked; schedulePersist(); };
+
     leftControls.appendChild(modelBtn);
     leftControls.appendChild(arSelect);
     leftControls.appendChild(durSelect);
     leftControls.appendChild(resSelect);
+    leftControls.appendChild(safetyLabel);
 
     const generateBtn = document.createElement('button');
     generateBtn.type = 'button';
@@ -429,6 +440,7 @@ export function VideoStudio() {
             aspect_ratio: override?.aspectRatio || state.aspectRatio,
             duration: override?.duration || state.duration,
             resolution: override?.resolution || state.resolution,
+            enable_safety_checker: Boolean(state.enableSafetyChecker),
             image_url: startUrl || undefined,
             last_image: state.endFrame?.url || undefined,
         }, 1);

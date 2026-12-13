@@ -199,6 +199,9 @@ export async function generateSirayImage(params) {
 
     if (Number.isFinite(params.seed) && params.seed >= 0) payload.seed = params.seed;
     if (params.negative_prompt) payload.negative_prompt = params.negative_prompt;
+    if (/openai\/gpt-image/i.test(params.model)) {
+        payload.moderation = params.enable_safety_checker ? 'auto' : 'low';
+    }
 
     const images = params.images_list?.length ? params.images_list : (params.image_url ? [params.image_url] : []);
     if (images.length > 0) {

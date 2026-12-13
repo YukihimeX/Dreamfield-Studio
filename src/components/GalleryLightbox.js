@@ -22,6 +22,8 @@ export function openGalleryLightbox({
 }) {
     let currentIndex = Math.max(0, Math.min(initialIndex, items.length - 1));
     let zoomed = false;
+    let compareMode = false;
+    let compareSplit = 50;
 
     const overlay = document.createElement('div');
     overlay.className = 'fixed inset-0 z-[150] bg-black/90 backdrop-blur-xl flex items-center justify-center p-3 md:p-6 animate-fade-in';
@@ -36,10 +38,12 @@ export function openGalleryLightbox({
         else if (e.key === 'ArrowLeft' && currentIndex > 0) {
             currentIndex--;
             zoomed = false;
+            compareMode = false;
             render();
         } else if (e.key === 'ArrowRight' && currentIndex < items.length - 1) {
             currentIndex++;
             zoomed = false;
+            compareMode = false;
             render();
         }
     };
@@ -59,6 +63,9 @@ export function openGalleryLightbox({
         const mediaSrc = item.fileUrl || item.url;
         const isVideo = item.mediaType === 'video';
         const formattedTime = item.timestamp ? new Date(item.timestamp).toLocaleString() : '';
+        const firstRefUrl = !isVideo && item.referenceImages?.length
+            ? (item.referenceImages[0]?.url || item.referenceImages[0]?.thumbnail || item.referenceImages[0])
+            : '';
 
         overlay.innerHTML = `
             <div class="w-full max-w-6xl h-[90vh] bg-[#0b0b10] border border-white/10 rounded-3xl overflow-hidden flex flex-col lg:flex-row shadow-4xl relative">
@@ -75,10 +82,34 @@ export function openGalleryLightbox({
                         </button>
                     ` : ''}
 
-                    <div id="lb-media-wrap" class="w-full h-full flex items-center justify-center p-4 ${zoomed ? 'overflow-auto cursor-zoom-out' : 'overflow-hidden cursor-zoom-in'}">
+                    ${firstRefUrl ? `
+                        <button id="lb-compare-toggle" type="button" class="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all ${
+                            compareMode
+                                ? 'bg-primary text-black border-primary'
+                                : 'bg-black/75 border-white/15 text-white/85 hover:bg-white/15'
+                        }">
+                            ${compareMode ? '✓ Comparing Before / After' : '⇆ Compare Before / After'}
+                        </button>
+                    ` : ''}
+
+                    <div id="lb-media-wrap" class="w-full h-full flex items-center justify-center p-4 ${zoomed && !compareMode ? 'overflow-auto cursor-zoom-out' : 'overflow-hidden'}">
                         ${isVideo
                             ? `<video src="${escapeHtml(mediaSrc)}" controls autoplay loop class="max-h-full max-w-full rounded-2xl shadow-2xl border border-white/10"></video>`
-                            : `<img id="lb-img" src="${escapeHtml(mediaSrc)}" alt="${escapeHtml(item.prompt)}" class="${zoomed ? 'max-w-none max-h-none' : 'max-h-full max-w-full object-contain'} rounded-2xl shadow-2xl transition-all">`
+                            : (compareMode && firstRefUrl
+                                ? `<div id="lb-compare-stage" class="relative max-h-full max-w-full rounded-2xl overflow-hidden border border-white/15 shadow-2xl select-none">
+                                        <img src="${escapeHtml(mediaSrc)}" class="block max-h-[75vh] max-w-full object-contain pointer-events-none">
+                                        <div id="lb-compare-before" class="absolute inset-0 overflow-hidden pointer-events-none" style="clip-path: inset(0 ${100 - compareSplit}% 0 0);">
+                                            <img src="${escapeHtml(firstRefUrl)}" class="w-full h-full object-cover">
+                                        </div>
+                                        <div id="lb-compare-divider" class="absolute top-0 bottom-0 w-0.5 bg-primary shadow-glow pointer-events-none" style="left:${compareSplit}%">
+                                            <div class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-primary text-black font-black text-xs flex items-center justify-center shadow-lg">⇆</div>
+                                        </div>
+                                        <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/70 text-[10px] font-bold text-white/80 pointer-events-none">Before (Ref)</span>
+                                        <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-[10px] font-bold text-primary pointer-events-none">After</span>
+                                        <input id="lb-compare-range" type="range" min="0" max="100" value="${compareSplit}" class="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize">
+                                   </div>`
+                                : `<img id="lb-img" src="${escapeHtml(mediaSrc)}" alt="${escapeHtml(item.prompt)}" class="${zoomed ? 'max-w-none max-h-none cursor-zoom-out' : 'max-h-full max-w-full object-contain cursor-zoom-in'} rounded-2xl shadow-2xl transition-all">`
+                            )
                         }
                     </div>
 
@@ -213,9 +244,17 @@ export function openGalleryLightbox({
 
         // Bind events
         overlay.querySelector('#lb-close')?.addEventListener('click', close);
-        overlay.querySelector('#lb-prev')?.addEventListener('click', () => { currentIndex--; zoomed = false; render(); });
-        overlay.querySelector('#lb-next')?.addEventListener('click', () => { currentIndex++; zoomed = false; render(); });
+        overlay.querySelector('#lb-prev')?.addEventListener('click', () => { currentIndex--; zoomed = false; compareMode = false; render(); });
+        overlay.querySelector('#lb-next')?.addEventListener('click', () => { currentIndex++; zoomed = false; compareMode = false; render(); });
         overlay.querySelector('#lb-img')?.addEventListener('click', () => { zoomed = !zoomed; render(); });
+        overlay.querySelector('#lb-compare-toggle')?.addEventListener('click', () => { compareMode = !compareMode; render(); });
+        overlay.querySelector('#lb-compare-range')?.addEventListener('input', (e) => {
+            compareSplit = Number(e.target.value);
+            const beforeEl = overlay.querySelector('#lb-compare-before');
+            const divEl = overlay.querySelector('#lb-compare-divider');
+            if (beforeEl) beforeEl.style.clipPath = `inset(0 ${100 - compareSplit}% 0 0)`;
+            if (divEl) divEl.style.left = `${compareSplit}%`;
+        });
 
         overlay.querySelector('#lb-copy-prompt')?.addEventListener('click', (e) => {
             navigator.clipboard?.writeText(item.prompt || '');

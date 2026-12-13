@@ -14,6 +14,7 @@ const {
 const { signS3Request } = require('../electron/lib/cloudStorage.js');
 import { extractImagesFromTextOrJson } from '../src/lib/providers/customApiClient.js';
 import { aspectRatioToWavespeedSize } from '../src/lib/providers/wavespeedClient.js';
+import { getDefaultSafetyChecker, exportSettingsBackup } from '../src/lib/providers/providerStore.js';
 import { GenerationQueue } from '../src/lib/generationQueue.js';
 
 test('storageManager sanitizes Windows-invalid filename characters and builds organized paths', () => {
@@ -145,4 +146,12 @@ test('GenerationQueue runs concurrent batches without blocking and increments fi
     assert.equal(saved.length, 3);
     assert.deepEqual(seedsSeen.sort((a, b) => a - b), [100, 101, 102]);
     assert.ok(maxConcurrent >= 2, `Expected concurrent execution, got maxConcurrent=${maxConcurrent}`);
+});
+
+test('Enable Safety Checker defaults to false and settings backup exports cleanly', () => {
+    assert.equal(getDefaultSafetyChecker(), false);
+    const json = JSON.parse(exportSettingsBackup({ includeKeys: false }));
+    assert.equal(json.app, 'Dreamfield-Studio');
+    assert.equal(json.enableSafetyChecker, false);
+    assert.equal(json.keys, undefined);
 });

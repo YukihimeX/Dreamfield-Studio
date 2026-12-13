@@ -8,6 +8,10 @@ import {
     deleteCustomProvider,
     getQueueConcurrency,
     setQueueConcurrency,
+    getDefaultSafetyChecker,
+    setDefaultSafetyChecker,
+    exportSettingsBackup,
+    importSettingsBackup,
 } from '../lib/providers/providerStore.js';
 import { syncModelsForProvider } from '../lib/providers/index.js';
 import { testCustomProvider, syncCustomProviderModels } from '../lib/providers/customApiClient.js';
@@ -93,6 +97,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
         const wsKey = getProviderApiKey('wavespeed');
         const sirayKey = getProviderApiKey('siray');
         const concurrency = getQueueConcurrency();
+        const safetyDefault = getDefaultSafetyChecker();
         const customProviders = getCustomProviders();
         const editingProvider = editingCustomId ? customProviders.find((p) => p.id === editingCustomId) : null;
 
@@ -149,16 +154,33 @@ export function SettingsModal(onClose, initialTab = 'api') {
                     <input id="key-siray" type="password" value="${escapeHtml(sirayKey)}" placeholder="Paste Siray.ai API key..." class="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-primary/60">
                 </div>
 
-                <!-- Queue Concurrency + Save Built-in -->
-                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-wrap items-center justify-between gap-4">
-                    <div class="flex flex-col gap-1 flex-1 min-w-[200px]">
-                        <div class="flex items-center justify-between">
-                            <span class="font-bold text-white/85">Batch Queue Max Concurrency</span>
-                            <span id="concurrency-val" class="text-primary font-black">${concurrency} parallel jobs</span>
+                <!-- Queue Concurrency + Safety Checker Default + Save -->
+                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
+                    <div class="flex flex-wrap items-center justify-between gap-4">
+                        <div class="flex flex-col gap-1 flex-1 min-w-[200px]">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-white/85">Batch Queue Max Concurrency</span>
+                                <span id="concurrency-val" class="text-primary font-black">${concurrency} parallel jobs</span>
+                            </div>
+                            <input id="concurrency-slider" type="range" min="1" max="8" step="1" value="${concurrency}" class="w-full accent-primary cursor-pointer">
                         </div>
-                        <input id="concurrency-slider" type="range" min="1" max="8" step="1" value="${concurrency}" class="w-full accent-primary cursor-pointer">
+                        <button id="save-builtin-keys" type="button" class="px-5 py-2.5 rounded-xl bg-primary text-black font-black hover:brightness-110 transition-all">Save Keys & Settings</button>
                     </div>
-                    <button id="save-builtin-keys" type="button" class="px-5 py-2.5 rounded-xl bg-primary text-black font-black hover:brightness-110 transition-all">Save Keys & Settings</button>
+                    <label class="flex items-center justify-between pt-3 border-t border-white/10 cursor-pointer">
+                        <div>
+                            <div class="font-bold text-white">Enable Safety Checker (Default: Off)</div>
+                            <div class="text-[10px] text-white/45">When off, sends <code class="text-white/70">enable_safety_checker: false</code> to supported providers (WaveSpeed, Muapi, Custom).</div>
+                        </div>
+                        <input id="default-safety-toggle" type="checkbox" ${safetyDefault ? 'checked' : ''} class="w-4 h-4 accent-primary cursor-pointer">
+                    </label>
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
+                        <span class="text-[11px] text-white/45">Backup or transfer settings & custom APIs between PC, Mac, Linux & Mobile</span>
+                        <div class="flex items-center gap-2">
+                            <button id="export-backup-btn" type="button" class="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-white/80 font-bold text-[11px]">↓ Export JSON</button>
+                            <button id="import-backup-btn" type="button" class="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-white/80 font-bold text-[11px]">↑ Import JSON</button>
+                            <input id="import-backup-file" type="file" accept=".json,application/json" class="hidden">
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -259,6 +281,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
             setProviderApiKey('wavespeed', panel.querySelector('#key-wavespeed').value);
             setProviderApiKey('siray', panel.querySelector('#key-siray').value);
             setQueueConcurrency(concSlider.value);
+            setDefaultSafetyChecker(Boolean(panel.querySelector('#default-safety-toggle')?.checked));
         };
 
         panel.querySelector('#save-builtin-keys').onclick = (e) => {
@@ -266,6 +289,36 @@ export function SettingsModal(onClose, initialTab = 'api') {
             e.target.textContent = '✓ Saved!';
             setTimeout(() => { e.target.textContent = 'Save Keys & Settings'; switchTab('api'); }, 900);
         };
+
+        panel.querySelector('#export-backup-btn')?.addEventListener('click', () => {
+            const includeKeys = confirm('Include your API keys in the exported backup JSON? Click Cancel to export without secret keys.');
+            const json = exportSettingsBackup({ includeKeys });
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `dreamfield-studio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+
+        const importInput = panel.querySelector('#import-backup-file');
+        panel.querySelector('#import-backup-btn')?.addEventListener('click', () => importInput?.click());
+        importInput?.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                const text = await file.text();
+                importSettingsBackup(text);
+                alert('Backup imported successfully!');
+                switchTab('api');
+            } catch (err) {
+                alert(`Import failed: ${err.message}`);
+            }
+            importInput.value = '';
+        });
 
         const bindSync = (btnId, providerId) => {
             const btn = panel.querySelector(btnId);
