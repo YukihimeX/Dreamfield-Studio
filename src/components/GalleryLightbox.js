@@ -1,13 +1,14 @@
 import { downloadImage } from '../../packages/studio/src/utils/downloadImage.js';
 import { getProviderMeta } from '../lib/providers/index.js';
-import { isElectronStorageAvailable, isElectronCloudAvailable, manualCloudUpload } from '../lib/autoSaveService.js';
+import { isElectronStorageAvailable, isAnyCloudAvailable, manualCloudUpload } from '../lib/autoSaveService.js';
+import { shareMediaNatively } from '../lib/mobileCloudSync.js';
 
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
  * Higgsfield-style split-view Lightbox Inspector for generated images & videos.
- * Supports keyboard navigation (←/→/Esc), full metadata display, 1-click Reuse Settings,
- * Use as Reference Image, Generate Variant, Reveal in Folder, and Cloud Sync upload.
+ * Mobile-enhanced with touch swipe left/right navigation, native iOS/Android Share Sheet,
+ * 1-click Reuse Settings, Use as Reference, Before/After Compare, and direct Cloud Upload.
  */
 export function openGalleryLightbox({
     items,
@@ -26,7 +27,7 @@ export function openGalleryLightbox({
     let compareSplit = 50;
 
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 z-[150] bg-black/90 backdrop-blur-xl flex items-center justify-center p-3 md:p-6 animate-fade-in';
+    overlay.className = 'fixed inset-0 z-[150] bg-black/95 backdrop-blur-xl flex items-center justify-center p-0 sm:p-3 md:p-6 animate-fade-in';
 
     const close = () => {
         document.removeEventListener('keydown', onKeyDown);
@@ -68,16 +69,16 @@ export function openGalleryLightbox({
             : '';
 
         overlay.innerHTML = `
-            <div class="w-full max-w-6xl h-[90vh] bg-[#0b0b10] border border-white/10 rounded-3xl overflow-hidden flex flex-col lg:flex-row shadow-4xl relative">
+            <div class="w-full max-w-6xl h-[100dvh] sm:h-[90vh] bg-[#0b0b10] border-0 sm:border border-white/10 rounded-none sm:rounded-3xl overflow-hidden flex flex-col lg:flex-row shadow-4xl relative pt-safe">
                 <!-- Left: Media Preview Stage -->
-                <div class="flex-1 bg-[#050508] relative flex items-center justify-center overflow-hidden min-h-[40vh] select-none">
+                <div class="flex-1 bg-[#050508] relative flex items-center justify-center overflow-hidden min-h-[38dvh] select-none">
                     ${currentIndex > 0 ? `
-                        <button id="lb-prev" type="button" class="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/70 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center transition-all" title="Previous (←)">
+                        <button id="lb-prev" type="button" class="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/70 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center transition-all" title="Previous (←)">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg>
                         </button>
                     ` : ''}
                     ${currentIndex < items.length - 1 ? `
-                        <button id="lb-next" type="button" class="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/70 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center transition-all" title="Next (→)">
+                        <button id="lb-next" type="button" class="absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/70 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center transition-all" title="Next (→)">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 18l6-6-6-6"/></svg>
                         </button>
                     ` : ''}
@@ -92,9 +93,9 @@ export function openGalleryLightbox({
                         </button>
                     ` : ''}
 
-                    <div id="lb-media-wrap" class="w-full h-full flex items-center justify-center p-4 ${zoomed && !compareMode ? 'overflow-auto cursor-zoom-out' : 'overflow-hidden'}">
+                    <div id="lb-media-wrap" class="w-full h-full flex items-center justify-center p-3 sm:p-4 ${zoomed && !compareMode ? 'overflow-auto cursor-zoom-out' : 'overflow-hidden'}">
                         ${isVideo
-                            ? `<video src="${escapeHtml(mediaSrc)}" controls autoplay loop class="max-h-full max-w-full rounded-2xl shadow-2xl border border-white/10"></video>`
+                            ? `<video src="${escapeHtml(mediaSrc)}" controls autoplay loop playsinline class="max-h-full max-w-full rounded-2xl shadow-2xl border border-white/10"></video>`
                             : (compareMode && firstRefUrl
                                 ? `<div id="lb-compare-stage" class="relative max-h-full max-w-full rounded-2xl overflow-hidden border border-white/15 shadow-2xl select-none">
                                         <img src="${escapeHtml(mediaSrc)}" class="block max-h-[75vh] max-w-full object-contain pointer-events-none">
@@ -119,8 +120,8 @@ export function openGalleryLightbox({
                 </div>
 
                 <!-- Right: Metadata & Actions Sidebar -->
-                <div class="w-full lg:w-[360px] xl:w-[400px] border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0e0e14] flex flex-col max-h-[48vh] lg:max-h-full">
-                    <div class="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
+                <div class="w-full lg:w-[360px] xl:w-[400px] border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0e0e14] flex flex-col max-h-[54dvh] lg:max-h-full">
+                    <div class="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-white/10 shrink-0">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider text-black shrink-0" style="background:${providerMeta.color}">${escapeHtml(providerMeta.name)}</span>
                             <span class="text-xs font-bold text-white truncate" title="${escapeHtml(item.modelName || item.model)}">${escapeHtml(item.modelName || item.model)}</span>
@@ -133,14 +134,14 @@ export function openGalleryLightbox({
                         </div>
                     </div>
 
-                    <div class="flex-1 overflow-y-auto p-5 flex flex-col gap-4 custom-scrollbar text-xs">
+                    <div class="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4 custom-scrollbar text-xs">
                         <!-- Prompt -->
                         <div class="flex flex-col gap-1.5">
                             <div class="flex items-center justify-between">
                                 <span class="text-[10px] font-bold uppercase tracking-widest text-white/40">Prompt</span>
                                 <button id="lb-copy-prompt" type="button" class="text-[11px] font-bold text-primary hover:underline">Copy</button>
                             </div>
-                            <div class="bg-white/5 border border-white/10 rounded-xl p-3 text-white/90 leading-relaxed whitespace-pre-wrap break-words max-h-40 overflow-y-auto custom-scrollbar">${escapeHtml(item.prompt || '(No prompt)')}</div>
+                            <div class="bg-white/5 border border-white/10 rounded-xl p-3 text-white/90 leading-relaxed whitespace-pre-wrap break-words max-h-36 overflow-y-auto custom-scrollbar">${escapeHtml(item.prompt || '(No prompt)')}</div>
                         </div>
 
                         ${item.negativePrompt ? `
@@ -185,7 +186,7 @@ export function openGalleryLightbox({
                                 <span class="text-[10px] font-bold uppercase tracking-widest text-white/40">Local File</span>
                                 ${item.localPath && isElectronStorageAvailable()
                                     ? `<button id="lb-reveal" type="button" class="text-[11px] font-bold text-emerald-400 hover:underline">Show in Folder</button>`
-                                    : `<span class="text-[10px] text-white/30">${item.localPath ? 'Saved' : 'Not auto-saved'}</span>`
+                                    : `<span class="text-[10px] text-white/30">${item.localPath ? 'Saved' : 'Use Share / Download'}</span>`
                                 }
                             </div>
                             ${item.localPath ? `<div class="text-[11px] font-mono text-white/60 truncate" title="${escapeHtml(item.localPath)}">${escapeHtml(item.localPath)}</div>` : ''}
@@ -194,9 +195,9 @@ export function openGalleryLightbox({
                                 <span class="text-[10px] font-bold uppercase tracking-widest text-white/40">Cloud Sync</span>
                                 ${item.cloudUrl
                                     ? `<a href="${escapeHtml(item.cloudUrl)}" target="_blank" rel="noreferrer" class="text-[11px] font-bold text-cyan-400 hover:underline">Synced (${escapeHtml(item.cloudProvider || 'Cloud')}) ↗</a>`
-                                    : (isElectronCloudAvailable()
+                                    : (isAnyCloudAvailable()
                                         ? `<button id="lb-cloud-upload" type="button" class="text-[11px] font-bold text-primary hover:underline">☁ Upload Now</button>`
-                                        : `<span class="text-[10px] text-white/30">Desktop app feature</span>`
+                                        : `<span class="text-[10px] text-white/30">Configure in Settings</span>`
                                     )
                                 }
                             </div>
@@ -206,7 +207,7 @@ export function openGalleryLightbox({
                     </div>
 
                     <!-- Action Buttons Footer -->
-                    <div class="p-4 border-t border-white/10 flex flex-col gap-2 shrink-0 bg-[#09090e]">
+                    <div class="p-3.5 sm:p-4 pb-safe border-t border-white/10 flex flex-col gap-2 shrink-0 bg-[#09090e]">
                         <button id="lb-reuse-all" type="button" class="w-full py-2.5 rounded-xl bg-primary text-black font-black text-xs hover:brightness-110 transition-all flex items-center justify-center gap-1.5">
                             ↻ Reuse Prompt & All Settings
                         </button>
@@ -224,14 +225,17 @@ export function openGalleryLightbox({
                                 </button>
                             `}
                         </div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-1.5 sm:gap-2">
                             ${!isVideo ? `
                                 <button id="lb-variant" type="button" class="flex-1 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white/85 font-bold text-[11px] transition-all">
-                                    ⚡ Queue Variant
+                                    ⚡ Variant
                                 </button>
                             ` : ''}
+                            <button id="lb-share" type="button" class="flex-1 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 font-bold text-[11px] transition-all" title="Share or Save to Photos / Drive">
+                                📤 Share
+                            </button>
                             <button id="lb-download" type="button" class="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] transition-all">
-                                ↓ Download
+                                ↓ Save
                             </button>
                             <button id="lb-delete" type="button" class="px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-300 font-bold text-[11px] transition-all" title="Delete from Gallery">
                                 🗑
@@ -255,6 +259,33 @@ export function openGalleryLightbox({
             if (beforeEl) beforeEl.style.clipPath = `inset(0 ${100 - compareSplit}% 0 0)`;
             if (divEl) divEl.style.left = `${compareSplit}%`;
         });
+
+        // Touch swipe left / right on mobile media stage
+        const mediaWrap = overlay.querySelector('#lb-media-wrap');
+        if (mediaWrap) {
+            let touchStartX = 0;
+            let touchStartY = 0;
+            mediaWrap.addEventListener('touchstart', (e) => {
+                if (zoomed || compareMode || e.touches.length !== 1) return;
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }, { passive: true });
+            mediaWrap.addEventListener('touchend', (e) => {
+                if (zoomed || compareMode || !touchStartX || e.changedTouches.length !== 1) return;
+                const dx = e.changedTouches[0].clientX - touchStartX;
+                const dy = e.changedTouches[0].clientY - touchStartY;
+                touchStartX = 0;
+                if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                    if (dx < 0 && currentIndex < items.length - 1) {
+                        currentIndex++;
+                        render();
+                    } else if (dx > 0 && currentIndex > 0) {
+                        currentIndex--;
+                        render();
+                    }
+                }
+            }, { passive: true });
+        }
 
         overlay.querySelector('#lb-copy-prompt')?.addEventListener('click', (e) => {
             navigator.clipboard?.writeText(item.prompt || '');
@@ -311,6 +342,23 @@ export function openGalleryLightbox({
         overlay.querySelector('#lb-variant')?.addEventListener('click', () => {
             onRegenerateVariant?.(item);
             close();
+        });
+
+        overlay.querySelector('#lb-share')?.addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            const prev = btn.textContent;
+            btn.textContent = 'Sharing...';
+            const ext = isVideo ? 'mp4' : 'png';
+            const ok = await shareMediaNatively({
+                url: mediaSrc,
+                filename: `dreamfield-${item.id || 'media'}.${ext}`,
+                prompt: item.prompt || '',
+                mediaType: item.mediaType || 'image',
+            });
+            btn.textContent = prev;
+            if (!ok) {
+                downloadImage(mediaSrc, `dreamfield-${item.id || 'media'}.${ext}`);
+            }
         });
 
         overlay.querySelector('#lb-download')?.addEventListener('click', () => {

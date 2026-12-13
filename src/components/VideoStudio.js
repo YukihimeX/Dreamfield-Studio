@@ -152,20 +152,52 @@ export function VideoStudio() {
     galleryScroll.appendChild(emptyState);
     container.appendChild(galleryScroll);
 
-    // ── Popover ───────────────────────────────────────────────────────────────
+    // ── Popover / Mobile Bottom Sheet ─────────────────────────────────────────
+    const popoverBackdrop = document.createElement('div');
+    popoverBackdrop.className = 'fixed inset-0 z-[85] hidden bg-black/65 backdrop-blur-xs md:hidden';
+    container.appendChild(popoverBackdrop);
+
     const popover = document.createElement('div');
     popover.className = 'fixed z-[90] hidden glass rounded-2xl border border-white/15 shadow-4xl p-3';
     container.appendChild(popover);
-    const closePopover = () => { popover.classList.add('hidden'); activePopover = null; };
+    const closePopover = () => {
+        popover.classList.add('hidden');
+        popoverBackdrop.classList.add('hidden');
+        activePopover = null;
+    };
+    popoverBackdrop.addEventListener('click', closePopover);
     popover.addEventListener('click', (e) => e.stopPropagation());
     window.addEventListener('click', closePopover);
 
-    // ── Docked Bottom Composer ────────────────────────────────────────────────
+    // ── Docked Bottom Composer (Collapsible on Mobile) ───────────────────────
+    const floatingCreateBtn = document.createElement('button');
+    floatingCreateBtn.id = 'mobile-open-video-composer-btn';
+    floatingCreateBtn.type = 'button';
+    floatingCreateBtn.className = 'hidden md:hidden fixed right-4 bottom-20 z-40 px-4 py-3 rounded-2xl bg-primary text-black font-black text-xs shadow-2xl shadow-cyan-500/30 items-center gap-1.5 active:scale-95 transition-transform';
+    floatingCreateBtn.innerHTML = `<span>🎬</span><span>Create Video</span>`;
+    container.appendChild(floatingCreateBtn);
+
     const composerDock = document.createElement('div');
-    composerDock.className = 'w-full px-3 md:px-6 pb-3 pt-2 bg-gradient-to-t from-[#050508] via-[#050508]/95 to-transparent shrink-0 z-30';
+    composerDock.className = 'w-full px-2.5 sm:px-3 md:px-6 pb-2.5 sm:pb-3 pt-1.5 sm:pt-2 bg-gradient-to-t from-[#050508] via-[#050508]/95 to-transparent shrink-0 z-30';
+
+    const setMobileComposerCollapsed = (collapsed) => {
+        composerDock.classList.toggle('hidden', collapsed);
+        floatingCreateBtn.classList.toggle('hidden', !collapsed);
+        floatingCreateBtn.classList.toggle('flex', collapsed);
+    };
+    floatingCreateBtn.onclick = () => setMobileComposerCollapsed(false);
 
     const card = document.createElement('div');
-    card.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-3 md:p-4 shadow-4xl flex flex-col gap-3';
+    card.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-2.5 sm:p-3 md:p-4 shadow-4xl flex flex-col gap-2.5 sm:gap-3';
+
+    const mobileCollapseRow = document.createElement('div');
+    mobileCollapseRow.className = 'flex md:hidden items-center justify-between -mt-0.5 -mb-1';
+    mobileCollapseRow.innerHTML = `
+        <span class="text-[10px] font-bold uppercase tracking-wider text-white/35">Video Composer</span>
+        <button id="mobile-hide-video-composer" type="button" class="text-[10px] font-bold text-white/50 hover:text-white px-2 py-0.5 rounded-lg bg-white/5">▾ Hide</button>
+    `;
+    mobileCollapseRow.querySelector('#mobile-hide-video-composer').onclick = () => setMobileComposerCollapsed(true);
+    card.appendChild(mobileCollapseRow);
 
     const startInput = document.createElement('input');
     startInput.type = 'file';
@@ -184,7 +216,7 @@ export function VideoStudio() {
     card.appendChild(endInput);
 
     const inputRow = document.createElement('div');
-    inputRow.className = 'flex items-start gap-2.5';
+    inputRow.className = 'flex items-start gap-2';
 
     const startBtn = document.createElement('button');
     startBtn.type = 'button';
@@ -203,7 +235,7 @@ export function VideoStudio() {
     const textarea = document.createElement('textarea');
     textarea.rows = 2;
     textarea.value = state.prompt;
-    textarea.placeholder = 'Describe your video motion, camera movement, lighting... (Ctrl+Enter to queue)';
+    textarea.placeholder = 'Describe your video motion, camera movement, lighting...';
     textarea.className = 'flex-1 bg-transparent border-none text-white text-sm md:text-base placeholder:text-white/35 focus:outline-none resize-none leading-relaxed min-h-[44px] max-h-[140px] py-1';
     textarea.oninput = () => { state.prompt = textarea.value; schedulePersist(); };
     textarea.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); triggerGenerate(); } };
@@ -221,7 +253,7 @@ export function VideoStudio() {
 
     const modelBtn = document.createElement('button');
     modelBtn.type = 'button';
-    modelBtn.className = 'flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-primary/40 text-xs font-bold text-white max-w-[260px]';
+    modelBtn.className = 'flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-primary/40 text-xs font-bold text-white max-w-[220px] sm:max-w-[260px]';
     modelBtn.innerHTML = `<span id="v-prov-badge" class="px-1.5 py-0.5 rounded text-[9px] font-black text-black uppercase">MU</span><span id="v-model-label" class="truncate"></span><span id="v-mode-badge" class="text-[9px] font-black px-1 py-0.5 rounded bg-white/10 text-white/65 uppercase">T2V</span>`;
 
     const arSelect = document.createElement('select');
@@ -361,12 +393,22 @@ export function VideoStudio() {
                 <div id="vmp-list" class="overflow-y-auto custom-scrollbar flex flex-col gap-1 max-h-[40vh]"></div>
             </div>
         `;
-        const rect = modelBtn.getBoundingClientRect();
-        const maxW = Math.min(480, window.innerWidth - 24);
-        popover.style.width = `${maxW}px`;
-        popover.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - maxW - 12))}px`;
-        popover.style.bottom = `${window.innerHeight - rect.top + 10}px`;
-        popover.classList.remove('hidden');
+        if (window.innerWidth < 768) {
+            popover.style.width = '';
+            popover.style.left = '';
+            popover.style.bottom = '';
+            popover.className = 'fixed inset-x-0 bottom-0 z-[90] bg-[#101018]/98 backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-4xl p-4 pb-safe max-h-[82dvh] overflow-y-auto';
+            popoverBackdrop.classList.remove('hidden');
+        } else {
+            popoverBackdrop.classList.add('hidden');
+            popover.className = 'fixed z-[90] glass rounded-2xl border border-white/15 shadow-4xl p-3';
+            const rect = modelBtn.getBoundingClientRect();
+            const maxW = Math.min(480, window.innerWidth - 24);
+            popover.style.width = `${maxW}px`;
+            popover.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - maxW - 12))}px`;
+            popover.style.bottom = `${window.innerHeight - rect.top + 10}px`;
+            popover.classList.remove('hidden');
+        }
 
         const renderList = () => {
             const favs = getFavoriteModelKeys();

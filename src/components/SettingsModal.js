@@ -23,24 +23,32 @@ import {
     getWebDirectoryName,
     pickWebDirectory,
 } from '../lib/autoSaveService.js';
+import {
+    getMobileCloudConfig,
+    saveMobileCloudConfig,
+    startMobileGDriveOAuth,
+    uploadMobileCloud,
+    getMobileCorsProxy,
+    setMobileCorsProxy,
+} from '../lib/mobileCloudSync.js';
 import { t } from '../lib/i18n.js';
 
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function SettingsModal(onClose, initialTab = 'api') {
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[120] p-4';
+    overlay.className = 'fixed inset-0 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center z-[120] p-0 sm:p-4';
 
     const modal = document.createElement('div');
-    modal.className = 'bg-[#0e0e14] border border-white/10 rounded-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-4xl';
+    modal.className = 'bg-[#0e0e14] border-t sm:border border-white/10 rounded-t-3xl sm:rounded-2xl w-full max-w-3xl max-h-[92dvh] sm:max-h-[88vh] flex flex-col overflow-hidden shadow-4xl pb-safe';
 
     // ── Header ────────────────────────────────────────────────────────────────
     const header = document.createElement('div');
-    header.className = 'flex items-center justify-between px-6 py-4 border-b border-white/10 shrink-0';
+    header.className = 'flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/10 shrink-0';
     header.innerHTML = `
         <div class="flex items-center gap-2.5">
-            <h2 class="text-base font-black text-white m-0">Dreamfield-Studio ${t('settings.title')}</h2>
-            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">v2.2</span>
+            <h2 class="text-sm sm:text-base font-black text-white m-0">Dreamfield-Studio ${t('settings.title')}</h2>
+            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile</span>
         </div>
         <button id="settings-close-btn" type="button" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center">✕</button>
     `;
@@ -57,13 +65,13 @@ export function SettingsModal(onClose, initialTab = 'api') {
     let activeTab = TABS.some((tb) => tb.id === initialTab) ? initialTab : 'api';
 
     const tabBar = document.createElement('div');
-    tabBar.className = 'flex items-center gap-1 px-6 pt-3 border-b border-white/10 shrink-0 overflow-x-auto no-scrollbar';
+    tabBar.className = 'flex items-center gap-1 px-4 sm:px-6 pt-2.5 sm:pt-3 border-b border-white/10 shrink-0 overflow-x-auto no-scrollbar';
     const tabBtns = {};
     TABS.forEach(({ id, label }) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = label;
-        btn.className = 'px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all whitespace-nowrap';
+        btn.className = 'px-3 sm:px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all whitespace-nowrap';
         btn.onclick = () => switchTab(id);
         tabBtns[id] = btn;
         tabBar.appendChild(btn);
@@ -71,7 +79,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     modal.appendChild(tabBar);
 
     const body = document.createElement('div');
-    body.className = 'flex-1 overflow-y-auto custom-scrollbar p-6 text-xs text-white';
+    body.className = 'flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 text-xs text-white';
     modal.appendChild(body);
 
     const close = () => {
@@ -173,6 +181,13 @@ export function SettingsModal(onClose, initialTab = 'api') {
                         </div>
                         <input id="default-safety-toggle" type="checkbox" ${safetyDefault ? 'checked' : ''} class="w-4 h-4 accent-primary cursor-pointer">
                     </label>
+                    ${!isElectronStorageAvailable() ? `
+                        <div class="flex flex-col gap-1.5 pt-3 border-t border-white/10">
+                            <label class="text-[10px] font-bold uppercase tracking-wider text-white/50">Mobile / Browser CORS Proxy URL (Optional)</label>
+                            <input id="mobile-cors-proxy" type="text" value="${escapeHtml(getMobileCorsProxy())}" placeholder="https://your-worker.workers.dev/?url=" class="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-primary/60">
+                            <span class="text-[10px] text-white/40">Only needed if a custom API blocks browser CORS. Native Capacitor builds bypass CORS automatically.</span>
+                        </div>
+                    ` : ''}
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
                         <span class="text-[11px] text-white/45">Backup or transfer settings & custom APIs between PC, Mac, Linux & Mobile</span>
                         <div class="flex items-center gap-2">
@@ -282,6 +297,8 @@ export function SettingsModal(onClose, initialTab = 'api') {
             setProviderApiKey('siray', panel.querySelector('#key-siray').value);
             setQueueConcurrency(concSlider.value);
             setDefaultSafetyChecker(Boolean(panel.querySelector('#default-safety-toggle')?.checked));
+            const corsInput = panel.querySelector('#mobile-cors-proxy');
+            if (corsInput) setMobileCorsProxy(corsInput.value);
         };
 
         panel.querySelector('#save-builtin-keys').onclick = (e) => {
@@ -549,33 +566,33 @@ export function SettingsModal(onClose, initialTab = 'api') {
 
     // =========================================================================
     // TAB 3: CLOUD STORAGE SYNC (Google Drive, S3/R2/B2/MinIO, WebDAV)
+    // Works natively on Android/iOS Mobile PWA (mobileCloudSync.js) AND Desktop Electron!
     // =========================================================================
     async function buildCloudPanel() {
         const panel = document.createElement('div');
         panel.className = 'flex flex-col gap-5';
 
-        if (!isElectronCloudAvailable()) {
-            panel.innerHTML = `
-                <div class="p-5 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-2 text-white/75 leading-relaxed">
-                    <div class="font-black text-white text-sm">Direct Cloud Upload (Desktop App Feature)</div>
-                    <p>Direct background uploads to <strong>Google Drive</strong> (OAuth2), <strong>S3-Compatible Storage</strong> (Cloudflare R2, AWS S3, Backblaze B2, MinIO), and <strong>WebDAV</strong> (Nextcloud, Synology NAS, Jianguoyun) run securely from the Dreamfield-Studio Electron desktop app (<code>.exe</code>).</p>
-                </div>
-            `;
-            return panel;
-        }
-
-        const cfg = await window.dreamfield.cloud.getConfig();
+        const isDesktop = isElectronCloudAvailable();
+        const cfg = isDesktop ? await window.dreamfield.cloud.getConfig() : getMobileCloudConfig();
         let selectedProvider = cfg.provider || 'none';
+        const mobileRedirectUri = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
 
         const renderCloudForm = () => {
             panel.innerHTML = `
                 <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${isDesktop ? 'bg-cyan-500/15 text-cyan-300' : 'bg-emerald-500/15 text-emerald-300'}">
+                            ${isDesktop ? 'Desktop Native Sync' : '📱 Mobile / Browser Direct Sync'}
+                        </span>
+                        <span class="text-[10px] text-white/40">Auto-saves every finished creation to your cloud</span>
+                    </div>
+
                     <label class="flex items-center justify-between cursor-pointer">
                         <div>
                             <div class="font-bold text-white text-sm">Auto-upload finished generations to Cloud Storage</div>
-                            <div class="text-[11px] text-white/45 mt-0.5">Uploads images & videos in the background right after generation finishes.</div>
+                            <div class="text-[11px] text-white/45 mt-0.5">Uploads images & videos in the background right after generation finishes — great for phones & cross-device galleries.</div>
                         </div>
-                        <input id="cl-enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''} class="w-5 h-5 accent-primary cursor-pointer">
+                        <input id="cl-enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''} class="w-5 h-5 accent-primary cursor-pointer shrink-0 ml-3">
                     </label>
 
                     <div class="flex flex-col gap-1.5">
@@ -604,28 +621,33 @@ export function SettingsModal(onClose, initialTab = 'api') {
                             <span class="text-[11px] ${cfg.gdrive.accessToken ? 'text-emerald-400 font-bold' : 'text-white/40'}">${cfg.gdrive.accessToken ? '● Connected' : '○ Not connected'}</span>
                         </div>
                         <p class="text-[11px] text-white/45 leading-relaxed">
-                            Create a free Desktop OAuth Client ID in Google Cloud Console (enable Google Drive API), paste it below, and click <strong>Sign in with Google</strong> — or paste an OAuth Access Token directly.
+                            ${isDesktop
+                                ? 'Create a free Desktop OAuth Client ID in Google Cloud Console (enable Google Drive API), paste it below, and click <strong>Sign in with Google</strong> — or paste an OAuth Access Token directly.'
+                                : `Create a free <strong>Web Application</strong> OAuth Client ID in Google Cloud Console (enable Google Drive API) and add <code class="text-white/80 break-all">${escapeHtml(mobileRedirectUri)}</code> as an Authorized Redirect URI, then tap <strong>Sign in with Google</strong> — or paste an Access Token directly.`
+                            }
                         </p>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div class="flex flex-col gap-1">
                                 <label class="text-[10px] font-bold uppercase text-white/45">Google OAuth Client ID</label>
                                 <input id="gd-client-id" type="text" value="${escapeHtml(cfg.gdrive.clientId)}" placeholder="xxxx.apps.googleusercontent.com" class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono">
                             </div>
-                            <div class="flex flex-col gap-1">
-                                <label class="text-[10px] font-bold uppercase text-white/45">Client Secret (Optional for Desktop PKCE)</label>
-                                <input id="gd-client-secret" type="password" value="${escapeHtml(cfg.gdrive.clientSecret)}" placeholder="GOCSPX-..." class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono">
-                            </div>
+                            ${isDesktop ? `
+                                <div class="flex flex-col gap-1">
+                                    <label class="text-[10px] font-bold uppercase text-white/45">Client Secret (Optional for Desktop PKCE)</label>
+                                    <input id="gd-client-secret" type="password" value="${escapeHtml(cfg.gdrive.clientSecret || '')}" placeholder="GOCSPX-..." class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono">
+                                </div>
+                            ` : ''}
                             <div class="flex flex-col gap-1">
                                 <label class="text-[10px] font-bold uppercase text-white/45">Drive Folder Name</label>
                                 <input id="gd-folder-name" type="text" value="${escapeHtml(cfg.gdrive.folderName || 'Dreamfield-Studio')}" class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white">
                             </div>
-                            <div class="flex flex-col gap-1">
+                            <div class="flex flex-col gap-1 ${isDesktop ? '' : 'sm:col-span-2'}">
                                 <label class="text-[10px] font-bold uppercase text-white/45">Or Direct Access Token</label>
                                 <input id="gd-access-token" type="password" value="${escapeHtml(cfg.gdrive.accessToken)}" placeholder="ya29...." class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono">
                             </div>
                         </div>
                         <div class="flex items-center gap-2 pt-1">
-                            <button id="gd-oauth-btn" type="button" class="px-4 py-2 rounded-xl bg-white text-black font-black hover:brightness-90">Sign in with Google (Browser)</button>
+                            <button id="gd-oauth-btn" type="button" class="px-4 py-2 rounded-xl bg-white text-black font-black hover:brightness-90">Sign in with Google</button>
                         </div>
                     </div>
                 ` : ''}
@@ -633,6 +655,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
                 ${selectedProvider === 's3' ? `
                     <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
                         <span class="font-black text-white">S3-Compatible Object Storage (Cloudflare R2, AWS S3, Backblaze B2, MinIO)</span>
+                        ${!isDesktop ? `<p class="text-[11px] text-white/45">Uses native Web Crypto AWS Signature V4 right from your phone. Make sure your R2/S3 bucket allows CORS <code class="text-white/75">PUT</code> from this origin.</p>` : ''}
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div class="flex flex-col gap-1">
                                 <label class="text-[10px] font-bold uppercase text-white/45">Endpoint URL</label>
@@ -690,9 +713,9 @@ export function SettingsModal(onClose, initialTab = 'api') {
                     </div>
                 ` : ''}
 
-                <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <span id="cl-status" class="text-[11px] text-white/50"></span>
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 ml-auto">
                         ${selectedProvider !== 'none' ? `<button id="cl-test" type="button" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold">Test Upload</button>` : ''}
                         <button id="cl-save" type="button" class="px-5 py-2.5 rounded-xl bg-primary text-black font-black hover:brightness-110">Save Cloud Settings</button>
                     </div>
@@ -708,7 +731,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
                     next.gdrive = {
                         ...cfg.gdrive,
                         clientId: panel.querySelector('#gd-client-id').value.trim(),
-                        clientSecret: panel.querySelector('#gd-client-secret').value.trim(),
+                        ...(isDesktop ? { clientSecret: panel.querySelector('#gd-client-secret')?.value.trim() || '' } : {}),
                         folderName: panel.querySelector('#gd-folder-name').value.trim() || 'Dreamfield-Studio',
                         accessToken: panel.querySelector('#gd-access-token').value.trim(),
                     };
@@ -748,22 +771,32 @@ export function SettingsModal(onClose, initialTab = 'api') {
                 const btn = e.target;
                 const status = panel.querySelector('#cl-status');
                 const payload = collectCloudPayload();
-                await window.dreamfield.cloud.setConfig(payload);
-                btn.textContent = 'Waiting for browser sign-in...';
-                btn.disabled = true;
-                status.textContent = 'Complete Google sign-in in your browser window...';
-                try {
-                    const res = await window.dreamfield.cloud.startGDriveAuth({
-                        clientId: payload.gdrive.clientId,
-                        clientSecret: payload.gdrive.clientSecret,
-                    });
-                    Object.assign(cfg, res.config);
-                    renderCloudForm();
-                } catch (err) {
-                    status.textContent = `✗ ${err.message}`;
-                    status.className = 'text-[11px] text-red-400 font-bold';
-                    btn.textContent = 'Sign in with Google (Browser)';
-                    btn.disabled = false;
+                if (isDesktop) {
+                    await window.dreamfield.cloud.setConfig(payload);
+                    btn.textContent = 'Waiting for browser sign-in...';
+                    btn.disabled = true;
+                    status.textContent = 'Complete Google sign-in in your browser window...';
+                    try {
+                        const res = await window.dreamfield.cloud.startGDriveAuth({
+                            clientId: payload.gdrive.clientId,
+                            clientSecret: payload.gdrive.clientSecret,
+                        });
+                        Object.assign(cfg, res.config);
+                        renderCloudForm();
+                    } catch (err) {
+                        status.textContent = `✗ ${err.message}`;
+                        status.className = 'text-[11px] text-red-400 font-bold';
+                        btn.textContent = 'Sign in with Google';
+                        btn.disabled = false;
+                    }
+                } else {
+                    try {
+                        saveMobileCloudConfig(payload);
+                        startMobileGDriveOAuth(payload.gdrive.clientId);
+                    } catch (err) {
+                        status.textContent = `✗ ${err.message}`;
+                        status.className = 'text-[11px] text-red-400 font-bold';
+                    }
                 }
             });
 
@@ -773,7 +806,17 @@ export function SettingsModal(onClose, initialTab = 'api') {
                 status.className = 'text-[11px] text-white/60';
                 try {
                     const payload = collectCloudPayload();
-                    const res = await window.dreamfield.cloud.testConnection(payload);
+                    let res;
+                    if (isDesktop) {
+                        res = await window.dreamfield.cloud.testConnection(payload);
+                    } else {
+                        const merged = saveMobileCloudConfig(payload);
+                        res = await uploadMobileCloud({
+                            blobOverride: new Blob([`Dreamfield-Studio Mobile Cloud Sync Test — ${new Date().toISOString()}\n`], { type: 'text/plain' }),
+                            filename: `dreamfield-mobile-test-${Date.now()}.txt`,
+                            configOverride: merged,
+                        });
+                    }
                     status.textContent = `✓ Test upload succeeded!`;
                     status.className = 'text-[11px] text-emerald-400 font-bold';
                     if (res?.cloudUrl) status.title = res.cloudUrl;
@@ -784,7 +827,10 @@ export function SettingsModal(onClose, initialTab = 'api') {
             });
 
             panel.querySelector('#cl-save').onclick = async (e) => {
-                const updated = await window.dreamfield.cloud.setConfig(collectCloudPayload());
+                const payload = collectCloudPayload();
+                const updated = isDesktop
+                    ? await window.dreamfield.cloud.setConfig(payload)
+                    : saveMobileCloudConfig(payload);
                 Object.assign(cfg, updated);
                 e.target.textContent = '✓ Saved!';
                 setTimeout(() => { e.target.textContent = 'Save Cloud Settings'; }, 1200);
@@ -803,9 +849,9 @@ export function SettingsModal(onClose, initialTab = 'api') {
             const btn = tabBtns[tid];
             if (!btn) return;
             if (tid === id) {
-                btn.className = 'px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all whitespace-nowrap bg-white/10 text-white border-b-2 border-primary';
+                btn.className = 'px-2.5 sm:px-3.5 py-2 rounded-t-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap bg-white/10 text-white border-b-2 border-primary';
             } else {
-                btn.className = 'px-3.5 py-2 rounded-t-xl text-xs font-bold transition-all whitespace-nowrap text-white/45 hover:text-white/80';
+                btn.className = 'px-2.5 sm:px-3.5 py-2 rounded-t-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap text-white/45 hover:text-white/80';
             }
         });
 

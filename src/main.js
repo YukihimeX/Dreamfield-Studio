@@ -1,8 +1,20 @@
 import './style.css';
 import { Header } from './components/Header.js';
+import { MobileNavBar } from './components/MobileNavBar.js';
 import { ImageStudio } from './components/ImageStudio.js';
 import { VideoStudio } from './components/VideoStudio.js';
 import { SettingsModal } from './components/SettingsModal.js';
+import { captureGDriveOAuthCallbackFromHash } from './lib/mobileCloudSync.js';
+
+// Capture Google Drive OAuth2 redirect token on mobile PWA return
+const capturedDriveToken = captureGDriveOAuthCallbackFromHash();
+
+// Register PWA Service Worker for Android & iOS installable app support
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && window.location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 
 const app = document.querySelector('#app');
 let contentArea;
@@ -61,11 +73,18 @@ app.appendChild(Header(navigate));
 
 contentArea = document.createElement('main');
 contentArea.id = 'content-area';
-contentArea.className = 'flex-1 relative w-full overflow-hidden flex flex-col bg-app-bg';
+contentArea.className = 'flex-1 relative w-full overflow-hidden flex flex-col bg-app-bg min-h-0';
 app.appendChild(contentArea);
+
+// Mobile bottom navigation bar (Android & iOS)
+app.appendChild(MobileNavBar(navigate));
 
 // Initial Route
 navigate('image');
+
+if (capturedDriveToken) {
+  setTimeout(() => document.body.appendChild(SettingsModal(null, 'cloud')), 250);
+}
 
 // Event Listener for Navigation
 window.addEventListener('navigate', (e) => {

@@ -4,8 +4,17 @@
  * on third-party and custom API endpoints, and falls back to native `fetch()` in browser environments.
  */
 
+import { getMobileCorsProxy } from '../mobileCloudSync.js';
+
 export function hasElectronHttp() {
     return typeof window !== 'undefined' && Boolean(window.dreamfield?.http?.request);
+}
+
+function applyCorsProxyIfSet(url) {
+    const proxy = getMobileCorsProxy();
+    if (!proxy || !/^https?:\/\//i.test(url)) return url;
+    if (proxy.includes('{url}')) return proxy.replace('{url}', encodeURIComponent(url));
+    return `${proxy.replace(/\/+$/, '')}/${url}`;
 }
 
 export async function httpRequest({
@@ -46,7 +55,7 @@ export async function httpRequest({
     }
     if (signal) fetchOpts.signal = signal;
 
-    const resp = await fetch(url, fetchOpts);
+    const resp = await fetch(applyCorsProxyIfSet(url), fetchOpts);
     const respHeaders = {};
     resp.headers.forEach((v, k) => { respHeaders[k.toLowerCase()] = v; });
     const textBody = await resp.text();

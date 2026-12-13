@@ -155,3 +155,42 @@ test('Enable Safety Checker defaults to false and settings backup exports cleanl
     assert.equal(json.enableSafetyChecker, false);
     assert.equal(json.keys, undefined);
 });
+
+test('Mobile Web Crypto signS3RequestWeb matches Desktop Node signS3Request byte-for-byte', async () => {
+    const { signS3RequestWeb } = await import('../src/lib/mobileCloudSync.js');
+    const fixedDate = new Date('2026-04-15T12:00:00.000Z');
+    const payload = new TextEncoder().encode('hello-dreamfield-mobile');
+
+    const nodeSigned = signS3Request({
+        method: 'PUT',
+        endpoint: 'https://account123.r2.cloudflarestorage.com',
+        region: 'auto',
+        bucket: 'dreamfield-media',
+        objectKey: 'dreamfield/mobile-test.png',
+        accessKeyId: 'AKIAEXAMPLE',
+        secretAccessKey: 'SECRETEXAMPLEKEY',
+        body: Buffer.from(payload),
+        contentType: 'image/png',
+        forcePathStyle: true,
+        date: fixedDate,
+    });
+
+    const webSigned = await signS3RequestWeb({
+        method: 'PUT',
+        endpoint: 'https://account123.r2.cloudflarestorage.com',
+        region: 'auto',
+        bucket: 'dreamfield-media',
+        objectKey: 'dreamfield/mobile-test.png',
+        accessKeyId: 'AKIAEXAMPLE',
+        secretAccessKey: 'SECRETEXAMPLEKEY',
+        bodyBytes: payload,
+        contentType: 'image/png',
+        forcePathStyle: true,
+        date: fixedDate,
+    });
+
+    assert.equal(webSigned.url, nodeSigned.url);
+    assert.equal(webSigned.headers['x-amz-date'], nodeSigned.headers['x-amz-date']);
+    assert.equal(webSigned.headers['x-amz-content-sha256'], nodeSigned.headers['x-amz-content-sha256']);
+    assert.equal(webSigned.headers.Authorization, nodeSigned.headers.Authorization);
+});

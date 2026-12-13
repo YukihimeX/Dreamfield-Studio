@@ -276,22 +276,45 @@ export function ImageStudio() {
     container.appendChild(galleryScroll);
 
     // =========================================================================
-    // 3. FLOATING POPOVERS (Model Picker / Aspect Ratio / Quality / Advanced / Tools)
+    // 3. FLOATING POPOVERS / MOBILE BOTTOM SHEETS
     // =========================================================================
+    const popoverBackdrop = document.createElement('div');
+    popoverBackdrop.className = 'fixed inset-0 z-[85] hidden bg-black/65 backdrop-blur-xs md:hidden';
+    container.appendChild(popoverBackdrop);
+
     const popover = document.createElement('div');
     popover.className = 'fixed z-[90] hidden glass rounded-2xl border border-white/15 shadow-4xl p-3';
     container.appendChild(popover);
 
     const closePopover = () => {
         popover.classList.add('hidden');
+        popoverBackdrop.classList.add('hidden');
         activePopover = null;
     };
+    popoverBackdrop.addEventListener('click', closePopover);
 
     // =========================================================================
-    // 4. DOCKED BOTTOM COMPOSER (Always visible, non-blocking, Higgsfield-style)
+    // 4. DOCKED BOTTOM COMPOSER (Collapsible on Mobile for full-screen gallery)
     // =========================================================================
+    let mobileComposerCollapsed = false;
+
+    const floatingCreateBtn = document.createElement('button');
+    floatingCreateBtn.id = 'mobile-open-composer-btn';
+    floatingCreateBtn.type = 'button';
+    floatingCreateBtn.className = 'hidden md:hidden fixed right-4 bottom-20 z-40 px-4 py-3 rounded-2xl bg-primary text-black font-black text-xs shadow-2xl shadow-cyan-500/30 items-center gap-1.5 active:scale-95 transition-transform';
+    floatingCreateBtn.innerHTML = `<span>✨</span><span>Create</span>`;
+    container.appendChild(floatingCreateBtn);
+
     const composerDock = document.createElement('div');
-    composerDock.className = 'w-full px-3 md:px-6 pb-3 pt-2 bg-gradient-to-t from-[#050508] via-[#050508]/95 to-transparent shrink-0 z-30 relative';
+    composerDock.className = 'w-full px-2.5 sm:px-3 md:px-6 pb-2.5 sm:pb-3 pt-1.5 sm:pt-2 bg-gradient-to-t from-[#050508] via-[#050508]/95 to-transparent shrink-0 z-30 relative';
+
+    const setMobileComposerCollapsed = (collapsed) => {
+        mobileComposerCollapsed = collapsed;
+        composerDock.classList.toggle('hidden', collapsed);
+        floatingCreateBtn.classList.toggle('hidden', !collapsed);
+        floatingCreateBtn.classList.toggle('flex', collapsed);
+    };
+    floatingCreateBtn.onclick = () => setMobileComposerCollapsed(false);
 
     // Collapsible Advanced Panel (floats neatly above composer)
     const advancedDrawer = document.createElement('div');
@@ -391,7 +414,17 @@ export function ImageStudio() {
 
     // Main Composer Card
     const composerCard = document.createElement('div');
-    composerCard.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-3 md:p-4 shadow-4xl flex flex-col gap-3 transition-all';
+    composerCard.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-2.5 sm:p-3 md:p-4 shadow-4xl flex flex-col gap-2.5 sm:gap-3 transition-all';
+
+    // Mobile-only compact collapse header (gives full-screen gallery browsing on phones)
+    const mobileCollapseRow = document.createElement('div');
+    mobileCollapseRow.className = 'flex md:hidden items-center justify-between -mt-0.5 -mb-1';
+    mobileCollapseRow.innerHTML = `
+        <span class="text-[10px] font-bold uppercase tracking-wider text-white/35">Image Composer</span>
+        <button id="mobile-hide-composer" type="button" class="text-[10px] font-bold text-white/50 hover:text-white px-2 py-0.5 rounded-lg bg-white/5">▾ Hide</button>
+    `;
+    mobileCollapseRow.querySelector('#mobile-hide-composer').onclick = () => setMobileComposerCollapsed(true);
+    composerCard.appendChild(mobileCollapseRow);
 
     // Reference Images Tray (stays intact across model switches!)
     const refTray = document.createElement('div');
@@ -840,6 +873,16 @@ export function ImageStudio() {
     // POPOVERS: SEARCHABLE MULTI-PROVIDER MODEL PICKER, AR, QUALITY
     // =========================================================================
     function positionPopover(anchorBtn, widthPx) {
+        if (window.innerWidth < 768) {
+            popover.style.width = '';
+            popover.style.left = '';
+            popover.style.bottom = '';
+            popover.className = 'fixed inset-x-0 bottom-0 z-[90] bg-[#101018]/98 backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-4xl p-4 pb-safe max-h-[82dvh] overflow-y-auto';
+            popoverBackdrop.classList.remove('hidden');
+            return;
+        }
+        popoverBackdrop.classList.add('hidden');
+        popover.className = 'fixed z-[90] glass rounded-2xl border border-white/15 shadow-4xl p-3';
         const rect = anchorBtn.getBoundingClientRect();
         const maxW = Math.min(widthPx, window.innerWidth - 24);
         popover.style.width = `${maxW}px`;
@@ -1497,8 +1540,21 @@ export function ImageStudio() {
                 }
             } catch (_) { /* ignore */ }
         } else {
-            dot.className = 'w-1.5 h-1.5 rounded-full bg-white/35';
-            lbl.textContent = 'Storage';
+            try {
+                const raw = localStorage.getItem('dreamfield_mobile_cloud_config');
+                const mCfg = raw ? JSON.parse(raw) : null;
+                if (mCfg?.enabled && mCfg?.provider && mCfg.provider !== 'none') {
+                    dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+                    const names = { gdrive: 'Google Drive', s3: 'S3 / R2', webdav: 'WebDAV' };
+                    lbl.textContent = `☁ ${names[mCfg.provider] || 'Cloud'}`;
+                } else {
+                    dot.className = 'w-1.5 h-1.5 rounded-full bg-cyan-400/70';
+                    lbl.textContent = '☁ Cloud';
+                }
+            } catch (_) {
+                dot.className = 'w-1.5 h-1.5 rounded-full bg-white/35';
+                lbl.textContent = '☁ Cloud';
+            }
         }
     }
 
@@ -1578,7 +1634,7 @@ export function ImageStudio() {
 
     toolbar.querySelector('#gal-clear-failed').onclick = () => imageQueue.clearFailed();
     toolbar.querySelector('#gal-autosave-btn').onclick = () => {
-        document.body.appendChild(SettingsModal(() => refreshStorageStatusBadge(), 'storage'));
+        document.body.appendChild(SettingsModal(() => refreshStorageStatusBadge(), isElectronStorageAvailable() ? 'storage' : 'cloud'));
     };
 
     // Pro keyboard shortcuts: Ctrl+K / Cmd+K opens searchable Model Picker; "/" focuses gallery search

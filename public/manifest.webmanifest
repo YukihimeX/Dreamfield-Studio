@@ -1,0 +1,20 @@
+{
+  "name": "Dreamfield-Studio Mobile",
+  "short_name": "Dreamfield",
+  "description": "Mobile AI image & video studio with batch queue, gallery, multi-provider APIs, and cloud sync (Google Drive, S3/R2, WebDAV).",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#050508",
+  "theme_color": "#07070a",
+  "categories": ["graphics", "photo", "productivity"],
+  "icons": [
+    {
+      "src": "./banner.png",
+      "sizes": "640x640",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -63,6 +63,39 @@ npm run electron:dev                 # Run desktop app locally in development
 
 ---
 
+## 📱 Mobile Branch (`Mobile` — Android & iOS)
+
+The `Mobile` branch turns **Dreamfield-Studio** into a thumb-friendly mobile studio for **iPhone (iOS)** and **Android**, with direct cloud auto-sync so every image and video you generate on your phone lands straight in your **Google Drive**, **Cloudflare R2 / AWS S3 / B2**, or **WebDAV / NAS**:
+
+### Mobile-Specific Optimizations
+- **Installable PWA + Offline App Shell**: Ships with `public/manifest.webmanifest`, `public/sw.js`, iOS safe-area (`env(safe-area-inset-*)`) handling, `100dvh` viewport support, and anti-zoom `16px` mobile inputs.
+- **Thumb-Zone Ergonomics**: Fixed bottom 4-tab navigation bar (`Image`, `Video`, `Cinema`, `Cloud & API`), mobile bottom-sheet Model/AR/Quality pickers, collapsible composer bar (`▾ Hide` / floating `✨ Create` button) for full-screen gallery browsing, and swipeable (`← / →`) Lightbox with a **📤 Share** button (native iOS/Android Share Sheet → Save to Photos / Google Drive / AirDrop).
+- **Direct Mobile Cloud Sync (`src/lib/mobileCloudSync.js`)**:
+  - **Google Drive API v3** via browser OAuth2 sign-in or direct access token
+  - **S3 / Cloudflare R2 / Backblaze B2 / MinIO** via native Web Crypto AWS Signature V4 (no server needed)
+  - **WebDAV** (`MKCOL` + `PUT`)
+- **Cross-Device Settings Transfer**: Export your API keys & custom providers as JSON from Desktop (**Settings → ↓ Export JSON**) and import directly on your phone (**↑ Import JSON**).
+
+### Option A: Install Instantly on iPhone & Android via GitHub Pages (Zero Coding)
+This branch includes [`.github/workflows/deploy-mobile-pages.yml`](.github/workflows/deploy-mobile-pages.yml):
+1. In your GitHub repo go to **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
+2. Push to the `Mobile` branch (or click **Run workflow** on **Deploy Mobile PWA (GitHub Pages)**).
+3. Open `https://yukihimex.github.io/Dreamfield-Studio/` on your phone:
+   - **iOS (Safari)**: Tap **Share (□↑) → Add to Home Screen** — launches full-screen like a native app!
+   - **Android (Chrome)**: Tap the **⬇ Install App** button in the top bar (or Chrome menu → **Install app**).
+
+### Option B: Build a Native Android APK or iOS App (Capacitor)
+`capacitor.config.json` is preconfigured with `CapacitorHttp: { enabled: true }` (bypasses mobile CORS automatically for custom APIs):
+```bash
+npm install --workspaces=false
+npm run vite:build
+npm install -D @capacitor/cli && npm install @capacitor/core @capacitor/android @capacitor/ios
+npx cap add android && npx cap sync android && npx cap open android   # Build APK in Android Studio
+npx cap add ios && npx cap sync ios && npx cap open ios               # Build iOS app in Xcode
+```
+
+---
+
 *(Upstream Open-Generative-AI documentation follows below.)*
 
 **Community:** Join [Discord](https://discord.com/invite/zpnuBRXhKg) for discussions and support

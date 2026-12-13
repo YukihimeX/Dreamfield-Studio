@@ -4,6 +4,8 @@
  * automatic upload to configured Cloud Storage (Google Drive, S3/R2, WebDAV, or Mirror Folder).
  */
 
+import { getMobileCloudConfig, uploadMobileCloud } from './mobileCloudSync.js';
+
 let webDirectoryHandle = null;
 const WEB_AUTO_DOWNLOAD_KEY = 'dreamfield_web_auto_download';
 
@@ -13,6 +15,10 @@ export function isElectronStorageAvailable() {
 
 export function isElectronCloudAvailable() {
     return typeof window !== 'undefined' && Boolean(window.dreamfield?.cloud);
+}
+
+export function isAnyCloudAvailable() {
+    return true; // Works via Electron IPC on desktop AND mobileCloudSync on iOS/Android/Web
 }
 
 export function getWebAutoDownload() {
@@ -31,7 +37,7 @@ export function getWebDirectoryName() {
 
 export async function pickWebDirectory() {
     if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
-        throw new Error('Directory picker requires the Dreamfield-Studio desktop app (.exe) or a Chromium browser.');
+        throw new Error('Directory picker requires the Dreamfield-Studio desktop app or Chrome/Edge desktop.');
     }
     webDirectoryHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
     return webDirectoryHandle.name;
@@ -61,7 +67,7 @@ export async function autoSaveAndSync({ url, mediaType = 'image', metadata = {} 
 
     if (!url) return result;
 
-    // ── Electron Native Local Auto-Save ───────────────────────────────────────
+    // ── Local Auto-Save ───────────────────────────────────────────────────────
     if (isElectronStorageAvailable()) {
         try {
             const storageCfg = await window.dreamfield.storage.getConfig();
@@ -101,7 +107,7 @@ export async function autoSaveAndSync({ url, mediaType = 'image', metadata = {} 
         } catch (_) { /* ignore */ }
     }
 
-    // ── Electron Cloud Storage Auto-Sync ──────────────────────────────────────
+    // ── Cloud Storage Auto-Sync (Electron OR Mobile Browser!) ─────────────────
     if (isElectronCloudAvailable()) {
         try {
             const cloudCfg = await window.dreamfield.cloud.getConfig();
@@ -121,17 +127,40 @@ export async function autoSaveAndSync({ url, mediaType = 'image', metadata = {} 
             console.warn('[AutoSave] Cloud sync failed:', err.message);
             result.cloudError = err.message;
         }
+    } else {
+        try {
+            const mobileCfg = getMobileCloudConfig();
+            if (mobileCfg?.enabled && mobileCfg?.provider && mobileCfg.provider !== 'none') {
+                const uploaded = await uploadMobileCloud({ url, mediaType, metadata });
+                if (uploaded?.ok) {
+                    result.cloudUrl = uploaded.cloudUrl || '';
+                    result.cloudProvider = uploaded.provider || mobileCfg.provider;
+                }
+            }
+        } catch (err) {
+            console.warn('[AutoSave] Mobile cloud sync failed:', err.message);
+            result.cloudError = err.message;
+        }
     }
 
     return result;
 }
 
 export async function manualCloudUpload(entry) {
-    if (!isElectronCloudAvailable()) {
-        throw new Error('Cloud sync is available in the Dreamfield-Studio desktop app (.exe).');
+    if (isElectronCloudAvailable()) {
+        return window.dreamfield.cloud.upload({
+            localPath: entry.localPath || undefined,
+            url: entry.url,
+            mediaType: entry.mediaType || 'image',
+            metadata: {
+                id: entry.id,
+                prompt: entry.prompt,
+                model: entry.model,
+                provider: entry.provider,
+            },
+        });
     }
-    return window.dreamfield.cloud.upload({
-        localPath: entry.localPath || undefined,
+    return uploadMobileCloud({
         url: entry.url,
         mediaType: entry.mediaType || 'image',
         metadata: {
