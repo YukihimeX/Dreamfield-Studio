@@ -142,3 +142,10 @@ export async function manualCloudUpload(entry) {
         },
     });
 }
+
+export async function syncGalleryWithCloud(localItems = []) {
+    if (isElectronCloudAvailable() && window.dreamfield.cloud.syncGallery) {
+        return window.dreamfield.cloud.syncGallery({ items: localItems });
+    }
+    throw new Error('Configure Cloud Sync in Settings (or use Desktop / Mobile branch) to sync your gallery index.');
+}

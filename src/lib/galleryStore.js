@@ -233,3 +233,64 @@ export function loadComposerState(studioKey) {
         return null;
     }
 }
+
+/**
+ * Merges remote cloud gallery index items into local IndexedDB without duplicating
+ * existing entries (backfills cloudUrl/favorite when missing).
+ */
+export async function mergeGalleryItems(remoteItems = []) {
+    if (!Array.isArray(remoteItems) || remoteItems.length === 0) return { added: 0, updated: 0 };
+    const existingAll = await listGalleryItems(null);
+    const byId = new Map(existingAll.map((it) => [it.id, it]));
+    let added = 0;
+    let updated = 0;
+
+    for (const raw of remoteItems) {
+        if (!raw?.id || !(raw.url || raw.cloudUrl)) continue;
+        const cur = byId.get(raw.id);
+        if (!cur) {
+            await saveGalleryItem({
+                ...raw,
+                url: raw.url || raw.cloudUrl,
+                localPath: '',
+                fileUrl: '',
+            });
+            added++;
+        } else if ((!cur.cloudUrl && raw.cloudUrl) || (!cur.favorite && raw.favorite)) {
+            await updateGalleryItem(cur.id, {
+                cloudUrl: cur.cloudUrl || raw.cloudUrl || '',
+                cloudProvider: cur.cloudProvider || raw.cloudProvider || '',
+                favorite: cur.favorite || Boolean(raw.favorite),
+            });
+            updated++;
+        }
+    }
+    return { added, updated };
+}
+
+// ── 1-Click Image -> Video Studio ("Animate") Handoff Bridge ──────────────────
+let pendingAnimatePayload = null;
+
+export function requestAnimateInVideoStudio(item) {
+    if (!item) return;
+    const payload = {
+        url: item.url || item.fileUrl || '',
+        thumbnail: item.fileUrl || item.url || '',
+        prompt: item.prompt || '',
+        aspectRatio: item.aspectRatio || '16:9',
+        name: `Gallery_${String(item.id || '').slice(0, 8)}`,
+    };
+    pendingAnimatePayload = payload;
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('navigate', { detail: { page: 'video' } }));
+        setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('dreamfield:animate-image', { detail: payload }));
+        }, 30);
+    }
+}
+
+export function consumePendingAnimatePayload() {
+    const p = pendingAnimatePayload;
+    pendingAnimatePayload = null;
+    return p;
+}

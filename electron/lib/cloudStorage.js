@@ -537,6 +537,163 @@ function register() {
         }
         return { ok: false, skipped: true };
     });
+
+    ipcMain.handle('cloud:sync-gallery', async (_, payload = {}) => {
+        const cfg = loadConfig();
+        if (!cfg.provider || cfg.provider === 'none') {
+            throw new Error('Configure a Cloud Sync provider (Google Drive, S3/R2, or WebDAV) in Settings → Cloud Sync first.');
+        }
+        return syncGalleryIndex(cfg, payload.items || [], saveConfig);
+    });
+}
+
+const INDEX_FILENAME = 'dreamfield-gallery-index.json';
+
+function sanitizeIndexItem(it) {
+    return {
+        id: it.id,
+        mediaType: it.mediaType || 'image',
+        url: it.url || it.cloudUrl || '',
+        cloudUrl: it.cloudUrl || '',
+        cloudProvider: it.cloudProvider || '',
+        prompt: it.prompt || '',
+        negativePrompt: it.negativePrompt || '',
+        provider: it.provider || 'muapi',
+        providerName: it.providerName || '',
+        model: it.model || '',
+        modelName: it.modelName || '',
+        mode: it.mode || 't2i',
+        aspectRatio: it.aspectRatio || '1:1',
+        resolution: it.resolution || '',
+        seed: it.seed ?? -1,
+        favorite: Boolean(it.favorite),
+        timestamp: it.timestamp || new Date().toISOString(),
+    };
+}
+
+function mergeGalleryIndexArrays(localItems = [], remoteItems = []) {
+    const byId = new Map();
+    for (const raw of [...remoteItems, ...localItems]) {
+        if (!raw?.id || !(raw.url || raw.cloudUrl)) continue;
+        const clean = sanitizeIndexItem(raw);
+        const prev = byId.get(clean.id);
+        if (!prev) {
+            byId.set(clean.id, clean);
+        } else {
+            byId.set(clean.id, {
+                ...prev,
+                ...clean,
+                cloudUrl: clean.cloudUrl || prev.cloudUrl,
+                cloudProvider: clean.cloudProvider || prev.cloudProvider,
+                favorite: Boolean(clean.favorite || prev.favorite),
+            });
+        }
+    }
+    return Array.from(byId.values())
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+        .slice(0, 500);
+}
+
+async function syncGalleryIndex(cfg, localItems = [], saveConfig) {
+    let remoteItems = [];
+
+    if (cfg.provider === 'gdrive') {
+        const token = await ensureGDriveAccessToken(cfg.gdrive, saveConfig);
+        const folderId = await ensureGDriveFolder(cfg.gdrive, token, saveConfig);
+        const q = `name='${INDEX_FILENAME}' and '${folderId}' in parents and trashed=false`;
+        const findResp = await fetch(
+            `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1`,
+            { headers: { Authorization: `Bearer ${token}` } }
+        );
+        let existingFileId = '';
+        if (findResp.ok) {
+            const found = await findResp.json();
+            if (found.files?.length > 0) {
+                existingFileId = found.files[0].id;
+                const dlResp = await fetch(
+                    `https://www.googleapis.com/drive/v3/files/${existingFileId}?alt=media`,
+                    { headers: { Authorization: `Bearer ${token}` } }
+                );
+                if (dlResp.ok) {
+                    const parsed = await dlResp.json().catch(() => null);
+                    if (Array.isArray(parsed?.items)) remoteItems = parsed.items;
+                }
+            }
+        }
+
+        const merged = mergeGalleryIndexArrays(localItems, remoteItems);
+        const jsonBuf = Buffer.from(JSON.stringify({ app: 'Dreamfield-Studio', updatedAt: new Date().toISOString(), items: merged }, null, 2), 'utf8');
+
+        if (existingFileId) {
+            const upd = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`, {
+                method: 'PATCH',
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: jsonBuf,
+            });
+            if (!upd.ok) throw new Error(`Google Drive index update failed (${upd.status})`);
+        } else {
+            await uploadToGDrive(cfg.gdrive, { buffer: jsonBuf, filename: INDEX_FILENAME, contentType: 'application/json', metadata: {} }, saveConfig);
+        }
+        return { ok: true, provider: 'gdrive', remoteCount: remoteItems.length, mergedCount: merged.length, items: merged };
+    }
+
+    if (cfg.provider === 's3') {
+        const s3 = cfg.s3;
+        const prefix = String(s3.prefix || '').replace(/^\/+/, '');
+        const key = prefix ? `${prefix.replace(/\/+$/, '')}/${INDEX_FILENAME}` : INDEX_FILENAME;
+
+        // Pull existing index if present
+        try {
+            const getSigned = signS3Request({
+                method: 'GET',
+                endpoint: s3.endpoint,
+                region: s3.region || 'auto',
+                bucket: s3.bucket,
+                objectKey: key,
+                accessKeyId: s3.accessKeyId,
+                secretAccessKey: s3.secretAccessKey,
+                body: Buffer.alloc(0),
+                forcePathStyle: s3.forcePathStyle !== false,
+            });
+            const dl = await fetch(getSigned.url, { method: 'GET', headers: getSigned.headers });
+            if (dl.ok) {
+                const parsed = await dl.json().catch(() => null);
+                if (Array.isArray(parsed?.items)) remoteItems = parsed.items;
+            }
+        } catch (_) { /* first sync */ }
+
+        const merged = mergeGalleryIndexArrays(localItems, remoteItems);
+        const jsonBuf = Buffer.from(JSON.stringify({ app: 'Dreamfield-Studio', updatedAt: new Date().toISOString(), items: merged }, null, 2), 'utf8');
+        await uploadToS3(s3, { buffer: jsonBuf, filename: INDEX_FILENAME, contentType: 'application/json' });
+        return { ok: true, provider: 's3', remoteCount: remoteItems.length, mergedCount: merged.length, items: merged };
+    }
+
+    if (cfg.provider === 'webdav') {
+        const wd = cfg.webdav;
+        const base = String(wd.url || '').replace(/\/+$/, '');
+        const folder = String(wd.folder || '').replace(/^\/+|\/+$/g, '');
+        const target = folder
+            ? `${base}/${folder.split('/').map(encodeURIComponent).join('/')}/${INDEX_FILENAME}`
+            : `${base}/${INDEX_FILENAME}`;
+        const headers = {};
+        if (wd.username || wd.password) {
+            headers.Authorization = `Basic ${Buffer.from(`${wd.username || ''}:${wd.password || ''}`).toString('base64')}`;
+        }
+        try {
+            const dl = await fetch(target, { method: 'GET', headers });
+            if (dl.ok) {
+                const parsed = await dl.json().catch(() => null);
+                if (Array.isArray(parsed?.items)) remoteItems = parsed.items;
+            }
+        } catch (_) { /* first sync */ }
+
+        const merged = mergeGalleryIndexArrays(localItems, remoteItems);
+        const jsonBuf = Buffer.from(JSON.stringify({ app: 'Dreamfield-Studio', updatedAt: new Date().toISOString(), items: merged }, null, 2), 'utf8');
+        await uploadToWebDAV(wd, { buffer: jsonBuf, filename: INDEX_FILENAME, contentType: 'application/json' });
+        return { ok: true, provider: 'webdav', remoteCount: remoteItems.length, mergedCount: merged.length, items: merged };
+    }
+
+    throw new Error(`Unsupported cloud provider: ${cfg.provider}`);
 }
 
 module.exports = {
@@ -546,4 +703,6 @@ module.exports = {
     uploadToS3,
     uploadToWebDAV,
     uploadToGDrive,
+    mergeGalleryIndexArrays,
+    syncGalleryIndex,
 };

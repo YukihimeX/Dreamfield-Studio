@@ -1,5 +1,11 @@
 import { SettingsModal } from './SettingsModal.js';
 import { t, getLang, setLang } from '../lib/i18n.js';
+import {
+    fetchAllConfiguredBalances,
+    getCachedBalances,
+    getTodaySpend,
+    formatUsd,
+} from '../lib/balanceAndCost.js';
 
 export function Header(navigate) {
     const header = document.createElement('header');
@@ -77,7 +83,7 @@ export function Header(navigate) {
     leftPart.appendChild(menu);
 
     const rightPart = document.createElement('div');
-    rightPart.className = 'flex items-center gap-2.5 shrink-0';
+    rightPart.className = 'flex items-center gap-2 shrink-0 relative';
 
     // Live Queue Status Pill (updates automatically via custom event)
     const queuePill = document.createElement('div');
@@ -99,6 +105,140 @@ export function Header(navigate) {
         }
     });
     rightPart.appendChild(queuePill);
+
+    // ── Live API Funds / Credit Balance Box ───────────────────────────────────
+    const balanceWrap = document.createElement('div');
+    balanceWrap.className = 'relative';
+
+    const balanceBtn = document.createElement('button');
+    balanceBtn.id = 'header-balance-pill';
+    balanceBtn.type = 'button';
+    balanceBtn.title = 'Live API Funds & Today\'s Estimated Spend — click for breakdown';
+    balanceBtn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-400/25 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-bold text-emerald-300 transition-all';
+    balanceBtn.innerHTML = `
+        <span>💰</span>
+        <span id="header-balance-text">Funds</span>
+    `;
+
+    const balanceMenu = document.createElement('div');
+    balanceMenu.id = 'header-balance-dropdown';
+    balanceMenu.className = 'hidden absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl bg-[#0e0e16]/98 border border-white/15 shadow-4xl p-4 z-[110] backdrop-blur-2xl text-xs text-white';
+
+    let latestSnapshot = getCachedBalances();
+    let balanceLoading = false;
+
+    const renderBalanceUI = () => {
+        const textEl = balanceBtn.querySelector('#header-balance-text');
+        const todaySpend = getTodaySpend();
+        if (textEl) {
+            if (balanceLoading && !latestSnapshot) {
+                textEl.textContent = '...';
+            } else if (latestSnapshot && typeof latestSnapshot.totalUsd === 'number') {
+                textEl.textContent = formatUsd(latestSnapshot.totalUsd);
+            } else if (todaySpend.total > 0) {
+                textEl.textContent = `Today ${formatUsd(todaySpend.total)}`;
+            } else {
+                textEl.textContent = 'Funds';
+            }
+        }
+
+        const providers = latestSnapshot?.providers || [];
+        const configured = providers.filter((p) => p.configured);
+        const updatedText = latestSnapshot?.updatedAt
+            ? `Updated ${new Date(latestSnapshot.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+            : 'Not synced yet';
+
+        balanceMenu.innerHTML = `
+            <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-white/10">
+                <div>
+                    <div class="font-black text-white text-xs">API Funds & Credits</div>
+                    <div class="text-[10px] text-white/40">${updatedText}</div>
+                </div>
+                <button id="bal-refresh-btn" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-primary font-bold text-[11px] ${balanceLoading ? 'opacity-50' : ''}">
+                    ${balanceLoading ? 'Checking...' : '↻ Refresh'}
+                </button>
+            </div>
+
+            <div class="flex flex-col gap-2 mb-3">
+                ${configured.length === 0 ? `
+                    <div class="p-3 rounded-xl bg-white/[0.03] border border-white/10 text-[11px] text-white/55 text-center">
+                        Add API keys (Muapi, WaveSpeed, Siray) in Settings to see live credit balances here.
+                    </div>
+                ` : configured.map((p) => `
+                    <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2 h-2 rounded-full shrink-0" style="background:${p.color || '#22d3ee'}"></span>
+                            <span class="font-bold text-white truncate">${p.name}</span>
+                        </div>
+                        <div class="text-right shrink-0">
+                            ${p.ok
+                                ? `<div class="font-mono font-black text-emerald-300">${p.unitLabel}</div>${p.bonus ? `<div class="text-[9px] text-amber-300">+${formatUsd(p.bonus)} bonus</div>` : ''}`
+                                : `<div class="text-[10px] text-white/40" title="${String(p.error || '').replace(/"/g, '&quot;')}">${p.error ? 'Unavailable' : 'Configured'}</div>`
+                            }
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 mb-2.5">
+                <span class="text-[11px] font-bold text-white/75">Today's Est. Spend (${todaySpend.count || 0} jobs)</span>
+                <span class="font-mono font-black text-cyan-300">~${formatUsd(todaySpend.total || 0)}</span>
+            </div>
+
+            <div class="flex items-center justify-between">
+                <span class="text-[10px] text-white/35">Auto-refreshes after generations</span>
+                <button id="bal-open-keys" type="button" class="text-[11px] font-bold text-primary hover:underline">⚙ API Keys</button>
+            </div>
+        `;
+
+        balanceMenu.querySelector('#bal-refresh-btn')?.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            await refreshBalances();
+        });
+        balanceMenu.querySelector('#bal-open-keys')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            balanceMenu.classList.add('hidden');
+            document.body.appendChild(SettingsModal(null, 'api'));
+        });
+    };
+
+    const refreshBalances = async () => {
+        balanceLoading = true;
+        renderBalanceUI();
+        try {
+            latestSnapshot = await fetchAllConfiguredBalances();
+        } catch (_) { /* ignore */ }
+        balanceLoading = false;
+        renderBalanceUI();
+    };
+
+    balanceBtn.onclick = (e) => {
+        e.stopPropagation();
+        const willOpen = balanceMenu.classList.contains('hidden');
+        balanceMenu.classList.toggle('hidden');
+        if (willOpen) {
+            renderBalanceUI();
+            if (!latestSnapshot || Date.now() - (latestSnapshot.updatedAt || 0) > 60_000) {
+                refreshBalances();
+            }
+        }
+    };
+    balanceMenu.addEventListener('click', (e) => e.stopPropagation());
+    window.addEventListener('click', () => balanceMenu.classList.add('hidden'));
+    window.addEventListener('dreamfield:balances-updated', (e) => {
+        if (e.detail) latestSnapshot = e.detail;
+        renderBalanceUI();
+    });
+    window.addEventListener('dreamfield:spend-updated', () => renderBalanceUI());
+    window.addEventListener('dreamfield:providers-updated', () => refreshBalances());
+
+    renderBalanceUI();
+    // Quiet initial background balance sync shortly after startup
+    setTimeout(() => { refreshBalances(); }, 900);
+
+    balanceWrap.appendChild(balanceBtn);
+    balanceWrap.appendChild(balanceMenu);
+    rightPart.appendChild(balanceWrap);
 
     // Quick-open local output folder button (Electron only)
     if (window.dreamfield?.storage) {

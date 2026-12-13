@@ -169,13 +169,15 @@ export function setDefaultSafetyChecker(enabled) {
  * favorite models, concurrency, and safety checker preference for cross-device sync.
  */
 export function exportSettingsBackup({ includeKeys = false } = {}) {
+    const elements = readJson('dreamfield_elements_v1', []);
     return JSON.stringify({
         app: 'Dreamfield-Studio',
-        version: '2.2',
+        version: '2.3',
         exportedAt: new Date().toISOString(),
         queueConcurrency: getQueueConcurrency(),
         enableSafetyChecker: getDefaultSafetyChecker(),
         favoriteModels: Array.from(getFavoriteModelKeys()),
+        elements: Array.isArray(elements) ? elements : [],
         customProviders: getCustomProviders().map((p) => (
             includeKeys ? p : { ...p, apiKey: '' }
         )),
@@ -196,6 +198,12 @@ export function importSettingsBackup(jsonString) {
     if (typeof data.enableSafetyChecker === 'boolean') setDefaultSafetyChecker(data.enableSafetyChecker);
     if (Array.isArray(data.favoriteModels)) {
         writeJson(KEYS.FAVORITE_MODELS, data.favoriteModels);
+    }
+    if (Array.isArray(data.elements)) {
+        const existing = readJson('dreamfield_elements_v1', []);
+        const byId = new Map((Array.isArray(existing) ? existing : []).map((e) => [e.id, e]));
+        data.elements.forEach((el) => { if (el?.id && el?.handle) byId.set(el.id, el); });
+        writeJson('dreamfield_elements_v1', Array.from(byId.values()));
     }
     if (Array.isArray(data.customProviders)) {
         data.customProviders.forEach((cp) => {
