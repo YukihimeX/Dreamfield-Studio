@@ -43,8 +43,7 @@ jobs:
       - name: Build Windows Setup & Portable .exe
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run electron:build:win
+        run: npm run electron:build:win -- --publish never
       - name: Upload Windows .exe installers
         uses: actions/upload-artifact@v4
         with:
@@ -69,8 +68,7 @@ jobs:
       - name: Build macOS arm64 & x64 .dmg
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run electron:build
+        run: npm run electron:build -- --publish never
       - name: Upload macOS .dmg installers
         uses: actions/upload-artifact@v4
         with:
@@ -95,8 +93,7 @@ jobs:
       - name: Build Linux AppImage & .deb
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run electron:build:linux
+        run: npm run electron:build:linux -- --publish never
       - name: Upload Linux .AppImage and .deb
         uses: actions/upload-artifact@v4
         with:
@@ -233,8 +230,8 @@ jobs:
           | **Windows (x64 Portable)** | \`Dreamfield-Studio-Portable-${VER}-x64.exe\` | Single-file portable — no installation |
           | **macOS (Apple Silicon M1–M4)** | \`Dreamfield-Studio-macOS-${VER}-arm64.dmg\` | Native ARM64 build |
           | **macOS (Intel x64)** | \`Dreamfield-Studio-macOS-${VER}-x64.dmg\` | Intel Mac build |
-          | **Linux (x64 AppImage)** | \`Dreamfield-Studio-Linux-${VER}-x64.AppImage\` | Universal Linux portable executable |
-          | **Linux (Ubuntu / Debian x64)** | \`Dreamfield-Studio-Linux-${VER}-x64.deb\` | Debian / Ubuntu package |
+          | **Linux (x64 AppImage)** | \`Dreamfield-Studio-Linux-${VER}-x86_64.AppImage\` | Universal Linux portable executable |
+          | **Linux (Ubuntu / Debian x64)** | \`Dreamfield-Studio-Linux-${VER}-amd64.deb\` | Debian / Ubuntu package |
           | **Android (Native App)** | \`Dreamfield-Studio-Android-${VER}-universal.apk\` | Direct APK install (CapacitorHttp bypasses CORS) |
           | **iOS (Sideload IPA)** | \`Dreamfield-Studio-iOS-${VER}-unsigned.ipa\` | Unsigned IPA for AltStore / SideStore / Sideloadly |
           | **iOS & Android (Instant PWA)** | [Open Mobile Web App ↗](https://yukihimex.github.io/Dreamfield-Studio/) | Zero sideloading: Safari → *Add to Home Screen* or Chrome → *Install App* |
