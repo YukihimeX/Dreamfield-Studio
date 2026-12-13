@@ -48,7 +48,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     header.innerHTML = `
         <div class="flex items-center gap-2.5">
             <h2 class="text-sm sm:text-base font-black text-white m-0">Dreamfield-Studio ${t('settings.title')}</h2>
-            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile</span>
+            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile v2.3</span>
         </div>
         <button id="settings-close-btn" type="button" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center">✕</button>
     `;

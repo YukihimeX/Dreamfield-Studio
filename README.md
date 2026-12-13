@@ -4,7 +4,7 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.2.0`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.0`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, storage, and packaging upgrades:
 
@@ -38,23 +38,26 @@ Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **
   - **S3-Compatible Storage** (Cloudflare R2, AWS S3, Backblaze B2, MinIO, Wasabi via native AWS Signature V4)
   - **WebDAV** (Nextcloud, OwnCloud, Synology NAS, Koofr, Jianguoyun)
 
-### 4. Multi-OS Desktop Releases & Mobile Branch
-- Rebranded Electron window titles, installer paths (`$LOCALAPPDATA\Dreamfield-Studio`), executable name (`Dreamfield-Studio.exe`), macOS/Linux bundles, header wordmark, and EN/ZH localization.
-- Automated multi-OS GitHub Actions release builds (`.github/workflows/release.yml`) for **Windows x64** (Setup `.exe` + Portable `.exe`), **macOS** (Apple Silicon `arm64` + Intel `x64` `.dmg`), and **Linux x64** (`.AppImage` + `.deb`).
-- Dedicated **`Mobile`** branch optimized for Android & iOS (installable PWA + Capacitor-ready + touch bottom navigation + swipeable lightbox + direct mobile Google Drive / S3 / WebDAV cloud sync + native Share Sheet).
+### 4. Automated Multi-OS Desktop + Mobile Releases
+- Automated GitHub Actions release pipeline ([`.github/workflows/release.yml`](.github/workflows/release.yml)) automatically creates a GitHub Release on every `v*` tag push and attaches individual per-device installers (no giant full zip):
+  - **Windows (x64)**: `Dreamfield-Studio-Setup-<ver>-x64.exe` & `Dreamfield-Studio-Portable-<ver>-x64.exe`
+  - **macOS (Apple Silicon M1–M4)**: `Dreamfield-Studio-macOS-<ver>-arm64.dmg`
+  - **macOS (Intel)**: `Dreamfield-Studio-macOS-<ver>-x64.dmg`
+  - **Linux (x64)**: `Dreamfield-Studio-Linux-<ver>-x64.AppImage` & `Dreamfield-Studio-Linux-<ver>-x64.deb`
+  - **Android**: `Dreamfield-Studio-Android-<ver>-universal.apk`
+  - **iOS**: `Dreamfield-Studio-iOS-<ver>-unsigned.ipa` (for AltStore/Sideloadly) + Live HTTPS Mobile PWA at [`https://yukihimex.github.io/Dreamfield-Studio/`](https://yukihimex.github.io/Dreamfield-Studio/)
 
 ---
 
-## 📦 Building & Releasing Desktop Apps (Windows, macOS, Linux)
+## 📦 Building & Releasing Desktop & Mobile Apps
 
-### Option A: Automatic Multi-OS GitHub Actions Release (Recommended)
-This repo includes [`.github/workflows/release.yml`](.github/workflows/release.yml), which automatically builds and attaches **Windows (`.exe` Setup + Portable)**, **macOS (Apple Silicon `arm64` + Intel `x64` `.dmg`)**, and **Linux (`.AppImage` + `.deb`)** whenever you:
-1. **Create & publish a GitHub Release** (e.g., `v2.2.0`), or push a version tag:
-   ```bash
-   git tag v2.2.0
-   git push origin v2.2.0
-   ```
-2. Or go to **GitHub → Actions → Build & Release Desktop (Windows, macOS, Linux) → Run workflow** to build on demand.
+### Option A: Automatic PC + Mobile GitHub Actions Release (Recommended)
+Push any `v*` tag to trigger [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds and publishes all individual OS & Mobile files straight to your GitHub Releases page automatically:
+```bash
+git tag v2.3.0
+git push origin v2.3.0
+```
+Or trigger manually via **GitHub → Actions → Build & Release All Platforms (PC + Mobile) → Run workflow**.
 
 ### Option B: Build Locally
 ```bash
