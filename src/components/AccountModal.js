@@ -39,7 +39,9 @@ export function buildAccountSyncPanel({ onStatusChange = null } = {}) {
         const el = panel.querySelector('#acct-status');
         if (el) {
             el.textContent = msg;
-            el.className = `text-[11px] font-bold ${tone === 'ok' ? 'text-emerald-400' : (tone === 'err' ? 'text-red-400' : 'text-white/55')}`;
+            el.className = !msg
+                ? 'hidden'
+                : `text-[11px] font-bold whitespace-pre-line leading-relaxed ${tone === 'ok' ? 'text-emerald-400' : (tone === 'err' ? 'text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3' : 'text-white/55')}`;
         }
     };
 
@@ -133,7 +135,7 @@ export function buildAccountSyncPanel({ onStatusChange = null } = {}) {
                 </div>
             `}
 
-            <div id="acct-status" class="text-[11px] font-bold ${statusTone === 'ok' ? 'text-emerald-400' : (statusTone === 'err' ? 'text-red-400' : 'text-white/55')}">${escapeHtml(statusMessage)}</div>
+            <div id="acct-status" class="text-[11px] font-bold whitespace-pre-line leading-relaxed ${statusTone === 'ok' ? 'text-emerald-400' : (statusTone === 'err' ? 'text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3' : 'text-white/55')}">${escapeHtml(statusMessage)}</div>
 
             <!-- Cloud OAuth Backend Setup (Supabase Auth for Google/X/Facebook/Apple) -->
             <div class="rounded-2xl bg-white/[0.02] border border-white/10 overflow-hidden">
@@ -143,8 +145,8 @@ export function buildAccountSyncPanel({ onStatusChange = null } = {}) {
                 </button>
                 ${showCloudSetup ? `
                     <div class="p-4 pt-1 border-t border-white/10 flex flex-col gap-3">
-                        <p class="text-[11px] text-white/45 leading-relaxed">
-                            Create a free project at <code>supabase.com</code>, enable Google, X (Twitter), Facebook, or Apple under <em>Authentication → Providers</em>, and paste your Project URL & Anon Key below (no database tables needed — encrypted vaults sync via user metadata!).
+                        <p class="text-[11px] text-white/55 leading-relaxed">
+                            Create a free project at <code>supabase.com</code>, paste your <strong>Project URL</strong> &amp; <strong>Publishable / Anon Key</strong> below, then enable <strong>Google</strong>, <strong>X / Twitter (OAuth 2.0)</strong>, <strong>Facebook</strong>, or <strong>Apple</strong> under <em>Authentication → Sign In / Providers</em> (no database tables needed — encrypted vaults sync via user metadata!).
                         </p>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div class="flex flex-col gap-1">
@@ -152,9 +154,13 @@ export function buildAccountSyncPanel({ onStatusChange = null } = {}) {
                                 <input id="acct-sb-url" type="text" value="${escapeHtml(cfg.supabaseUrl)}" placeholder="https://xxxx.supabase.co" class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono">
                             </div>
                             <div class="flex flex-col gap-1">
-                                <label class="text-[10px] font-bold uppercase text-white/45">Supabase Anon Public Key</label>
-                                <input id="acct-sb-key" type="password" value="${escapeHtml(cfg.supabaseAnonKey)}" placeholder="eyJhbGciOi..." class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono">
+                                <label class="text-[10px] font-bold uppercase text-white/45">Supabase Publishable / Anon Key</label>
+                                <input id="acct-sb-key" type="password" value="${escapeHtml(cfg.supabaseAnonKey)}" placeholder="sb_publishable_... or eyJhbGciOi..." class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono">
                             </div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-black/35 border border-white/10 text-[10px] text-white/60 leading-relaxed flex flex-col gap-1">
+                            <div><strong class="text-white/80">1. OAuth Callback URL</strong> (paste into Google Cloud / X Developer Portal): <code class="text-cyan-300 select-all">${escapeHtml(cfg.supabaseUrl ? `${cfg.supabaseUrl}/auth/v1/callback` : 'https://<your-project>.supabase.co/auth/v1/callback')}</code></div>
+                            <div><strong class="text-white/80">2. Supabase Redirect URLs</strong> (add in <em>Authentication → URL Configuration</em>): <code class="text-cyan-300 select-all">${escapeHtml(typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null' ? `${window.location.origin}${window.location.pathname}**` : 'https://yukihimex.github.io/Dreamfield-Studio/**')}</code> &amp; <code class="text-cyan-300 select-all">http://127.0.0.1:*/oauth-callback</code></div>
                         </div>
                         <div class="flex justify-end">
                             <button id="acct-save-cfg" type="button" class="px-4 py-2 rounded-xl bg-primary text-black font-black hover:brightness-110">Save OAuth Backend</button>
@@ -189,7 +195,7 @@ export function buildAccountSyncPanel({ onStatusChange = null } = {}) {
                 const providerId = btn.dataset.oauth;
                 const origHtml = btn.innerHTML;
                 btn.disabled = true;
-                btn.textContent = 'Opening sign-in...';
+                btn.textContent = 'Checking sign-in...';
                 setStatus(`Signing in with ${providerId === 'twitter' ? 'X' : providerId}...`, 'muted');
                 try {
                     const res = await signInWithOAuthProvider(providerId);
@@ -217,7 +223,11 @@ export function buildAccountSyncPanel({ onStatusChange = null } = {}) {
                             return;
                         }
                         showCloudSetup = true;
-                        setStatus('Enter your Supabase Project URL & Anon Key below to enable live OAuth.', 'muted');
+                        setStatus('Enter your Supabase Project URL & Publishable / Anon Key below to enable live OAuth.', 'muted');
+                        render();
+                    } else if (err.code === 'PROVIDER_NOT_ENABLED') {
+                        showCloudSetup = true;
+                        setStatus(`⚠ ${err.message}`, 'err');
                         render();
                     } else {
                         setStatus(`✗ ${err.message}`, 'err');

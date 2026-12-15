@@ -1,5 +1,17 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.2
+
+### 🛠 OAuth Sign-In & Mobile UI Fixes
+- **Supabase X (Twitter) OAuth 2.0 Fix**: Updated `accountAuth.js` to use Supabase's modern OAuth 2.0 provider slug (`x`) with automatic fallback to legacy `twitter` (OAuth 1.0a) based on the project's live `/auth/v1/settings`.
+- **Supabase Provider Pre-Check & Setup Guide**: Added an automatic `/auth/v1/settings` pre-check before OAuth redirects so disabled providers display a clear in-app setup checklist (exact OAuth Callback URL and Supabase Redirect URLs) instead of redirecting to a raw JSON `400` error page.
+- **Publishable Key Label**: Updated the Account & Sync panel to explicitly label the field **Supabase Publishable / Anon Key** (`sb_publishable_...` or `eyJ...`).
+- **Mobile Vertical Header & Viewport Fix**:
+  - Shrunk the brand logo to a compact icon and folded wide `Funds` / `Language` / `Account` controls into a single compact `⚙` gear menu on narrow mobile portrait screens (`< 768px`), keeping **Image**, **Video**, **Lip Sync / Audio**, and **Cinema** tabs unobstructed and always accessible.
+  - Switched `#app` viewport height to `100dvh` so mobile browser address bars never push the bottom navigation bar off-screen, and added **Audio / Lip Sync** directly to the Mobile bottom navigation bar.
+
+---
+
 ## v2.3.1
 
 ### ✨ New Features

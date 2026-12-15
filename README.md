@@ -4,9 +4,13 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.1`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.2`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.2`
+- **Supabase X (Twitter) OAuth 2.0 Fix & Provider Pre-Check**: Uses Supabase's modern `x` provider (with automatic fallback to legacy `twitter`), labels the field **Supabase Publishable / Anon Key** (`sb_publishable_...` or `eyJ...`), and pre-checks `/auth/v1/settings` to display an in-app setup guide with exact Callback & Redirect URLs instead of a raw JSON error page.
+- **Unobstructed Mobile Vertical Header (`100dvh`)**: Shrinks the brand logo to icon-only and folds `Funds` / `Account` / `Language` into a compact `⚙` gear menu on narrow mobile portrait screens (`< 768px`) so **Image**, **Video**, **Lip Sync / Audio**, and **Cinema** tabs stay visible and accessible.
 
 ### ✨ Highlights in `v2.3.1`
 - **Muapi.ai Live Model Sync (`↻ Sync Live Models`)**: Fetch all live enabled Muapi models (`GET /api/v1/models`) straight from **Settings → API Providers** or inside the Image, Video, and Lip Sync model pickers — automatically normalizing Image (`T2I`/`I2I`), Video (`T2V`/`I2V`/`Ref2V`), Lip Sync, and Voice/Audio models with live USD pricing and input schemas.
@@ -67,8 +71,8 @@ Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **
 ### Option A: Automatic PC + Mobile GitHub Actions Release (Recommended)
 Push any `v*` tag to trigger [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds and publishes all individual OS & Mobile files straight to your GitHub Releases page automatically:
 ```bash
-git tag v2.3.1
-git push origin v2.3.1
+git tag v2.3.2
+git push origin v2.3.2
 ```
 Or trigger manually via **GitHub → Actions → Build & Release All Platforms (PC + Mobile) → Run workflow**.
 

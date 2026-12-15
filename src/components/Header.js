@@ -14,12 +14,12 @@ export function Header(navigate) {
     header.className = 'w-full flex flex-col z-50 sticky top-0';
 
     const navBar = document.createElement('div');
-    navBar.className = 'w-full h-14 bg-[#07070a]/95 flex items-center justify-between px-4 md:px-6 border-b border-white/10 backdrop-blur-xl';
+    navBar.className = 'w-full h-14 bg-[#07070a]/95 flex items-center justify-between gap-2 px-2.5 sm:px-4 md:px-6 border-b border-white/10 backdrop-blur-xl';
 
     const leftPart = document.createElement('div');
-    leftPart.className = 'flex items-center gap-6 min-w-0';
+    leftPart.className = 'flex items-center gap-2 sm:gap-3 md:gap-6 min-w-0 flex-1';
 
-    // Brand Logo + Wordmark
+    // Brand Logo + Wordmark (shrinks to compact icon on mobile vertical screens so tabs stay unobstructed)
     const logoContainer = document.createElement('div');
     logoContainer.className = 'flex items-center gap-2.5 cursor-pointer group shrink-0';
     logoContainer.title = 'Dreamfield-Studio';
@@ -31,7 +31,7 @@ export function Header(navigate) {
                 <path d="M2 12L12 17L22 12" stroke="#050508" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
         </div>
-        <div class="flex flex-col leading-none">
+        <div class="hidden md:flex flex-col leading-none">
             <span class="text-sm font-black tracking-wide text-white group-hover:text-primary transition-colors">Dreamfield-Studio</span>
             <span class="text-[9px] font-semibold uppercase tracking-[0.18em] text-white/35 mt-0.5">AI Creative Suite</span>
         </div>
@@ -39,7 +39,7 @@ export function Header(navigate) {
     logoContainer.onclick = () => navigate('image');
 
     const menu = document.createElement('nav');
-    menu.className = 'hidden md:flex items-center gap-1 text-[13px] font-bold text-secondary overflow-x-auto no-scrollbar';
+    menu.className = 'flex items-center gap-0.5 sm:gap-1 text-[12px] md:text-[13px] font-bold text-secondary overflow-x-auto no-scrollbar min-w-0 flex-1';
     const items = [
         { label: t('nav.image'),     page: 'image' },
         { label: t('nav.video'),     page: 'video' },
@@ -54,9 +54,9 @@ export function Header(navigate) {
     const setActiveNav = (activePage) => {
         Object.entries(navLinks).forEach(([page, link]) => {
             const isActive = page === activePage;
-            link.className = `px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+            link.className = `px-2 sm:px-2.5 md:px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 isActive
-                    ? 'bg-white/10 text-white shadow-inner'
+                    ? 'bg-white/15 text-white shadow-inner'
                     : 'text-white/55 hover:text-white hover:bg-white/5'
             }`;
         });
@@ -116,7 +116,7 @@ export function Header(navigate) {
 
     // ── Live API Funds / Credit Balance Box ───────────────────────────────────
     const balanceWrap = document.createElement('div');
-    balanceWrap.className = 'relative';
+    balanceWrap.className = 'relative hidden md:block';
 
     const balanceBtn = document.createElement('button');
     balanceBtn.id = 'header-balance-pill';
@@ -135,20 +135,18 @@ export function Header(navigate) {
     let latestSnapshot = getCachedBalances();
     let balanceLoading = false;
 
+    const getCompactBalanceLabel = () => {
+        const todaySpend = getTodaySpend();
+        if (balanceLoading && !latestSnapshot) return '...';
+        if (latestSnapshot && typeof latestSnapshot.totalUsd === 'number') return formatUsd(latestSnapshot.totalUsd);
+        if (todaySpend.total > 0) return `Today ${formatUsd(todaySpend.total)}`;
+        return 'Funds';
+    };
+
     const renderBalanceUI = () => {
         const textEl = balanceBtn.querySelector('#header-balance-text');
         const todaySpend = getTodaySpend();
-        if (textEl) {
-            if (balanceLoading && !latestSnapshot) {
-                textEl.textContent = '...';
-            } else if (latestSnapshot && typeof latestSnapshot.totalUsd === 'number') {
-                textEl.textContent = formatUsd(latestSnapshot.totalUsd);
-            } else if (todaySpend.total > 0) {
-                textEl.textContent = `Today ${formatUsd(todaySpend.total)}`;
-            } else {
-                textEl.textContent = 'Funds';
-            }
-        }
+        if (textEl) textEl.textContent = getCompactBalanceLabel();
 
         const providers = latestSnapshot?.providers || [];
         const configured = providers.filter((p) => p.configured);
@@ -232,7 +230,10 @@ export function Header(navigate) {
         }
     };
     balanceMenu.addEventListener('click', (e) => e.stopPropagation());
-    window.addEventListener('click', () => balanceMenu.classList.add('hidden'));
+    window.addEventListener('click', () => {
+        balanceMenu.classList.add('hidden');
+        mobileSettingsMenu.classList.add('hidden');
+    });
     window.addEventListener('dreamfield:balances-updated', (e) => {
         if (e.detail) latestSnapshot = e.detail;
         renderBalanceUI();
@@ -252,7 +253,7 @@ export function Header(navigate) {
     if (window.dreamfield?.storage) {
         const folderBtn = document.createElement('button');
         folderBtn.type = 'button';
-        folderBtn.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 text-xs font-bold text-white/70 hover:text-white hover:bg-white/10 transition-colors';
+        folderBtn.className = 'hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 text-xs font-bold text-white/70 hover:text-white hover:bg-white/10 transition-colors';
         folderBtn.title = 'Open local output folder';
         folderBtn.innerHTML = `
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -271,31 +272,84 @@ export function Header(navigate) {
         rightPart.appendChild(folderBtn);
     }
 
+    // Compact Mobile Settings Popover (keeps top bar clean on narrow portrait phones)
+    const mobileSettingsMenu = document.createElement('div');
+    mobileSettingsMenu.id = 'header-mobile-settings-menu';
+    mobileSettingsMenu.className = 'hidden md:hidden absolute right-0 top-full mt-2 w-60 rounded-2xl bg-[#0e0e16]/98 backdrop-blur-2xl border border-white/15 shadow-4xl p-2.5 z-[115] text-xs text-white flex flex-col gap-1.5';
+    mobileSettingsMenu.addEventListener('click', (e) => e.stopPropagation());
+
+    const renderMobileSettingsMenu = () => {
+        const session = getAccountSession();
+        const curLang = getLang();
+        const balText = getCompactBalanceLabel();
+        mobileSettingsMenu.innerHTML = `
+            <button type="button" data-mact="settings" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/15 font-bold text-white text-left">
+                <span>⚙ ${t('nav.settings')}</span>
+                <span class="text-[10px] text-white/40">API / Cloud</span>
+            </button>
+            <button type="button" data-mact="account" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/10 font-bold text-white text-left">
+                <span class="truncate">👤 ${session ? String(session.name || session.email || 'Account').replace(/</g, '&lt;') : 'Sign In & Sync'}</span>
+                <span class="text-[10px] ${session ? 'text-emerald-400' : 'text-primary'}">${session ? '●' : 'OAuth'}</span>
+            </button>
+            <button type="button" data-mact="funds" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-400/20 font-bold text-emerald-300 text-left">
+                <span>💰 API Funds</span>
+                <span class="font-mono">${balText}</span>
+            </button>
+            <button type="button" data-mact="lang" class="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.03] hover:bg-white/10 font-bold text-white/75 text-left">
+                <span>🌐 Language</span>
+                <span class="text-white">${curLang === 'zh-CN' ? 'Switch to EN' : '切换中文'}</span>
+            </button>
+        `;
+        mobileSettingsMenu.querySelector('[data-mact="settings"]').onclick = () => {
+            mobileSettingsMenu.classList.add('hidden');
+            document.body.appendChild(SettingsModal());
+        };
+        mobileSettingsMenu.querySelector('[data-mact="account"]').onclick = () => {
+            mobileSettingsMenu.classList.add('hidden');
+            openAccountModal(() => renderAccountBtn());
+        };
+        mobileSettingsMenu.querySelector('[data-mact="funds"]').onclick = () => {
+            mobileSettingsMenu.classList.add('hidden');
+            document.body.appendChild(SettingsModal(null, 'api'));
+        };
+        mobileSettingsMenu.querySelector('[data-mact="lang"]').onclick = () => {
+            mobileSettingsMenu.classList.add('hidden');
+            setLang(curLang === 'zh-CN' ? 'en' : 'zh-CN');
+        };
+    };
+
     const settingsBtn = document.createElement('button');
     settingsBtn.type = 'button';
-    settingsBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[12px] font-bold text-white/85 hover:text-white hover:bg-white/10 hover:border-white/20 transition-colors';
+    settingsBtn.className = 'flex items-center justify-center gap-2 px-2 md:px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[12px] font-bold text-white/85 hover:text-white hover:bg-white/10 hover:border-white/20 transition-colors shrink-0';
     settingsBtn.title = t('web.settingsTitle');
     settingsBtn.innerHTML = `
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
         </svg>
-        <span>${t('nav.settings')}</span>
+        <span class="hidden md:inline">${t('nav.settings')}</span>
     `;
-    settingsBtn.onclick = () => {
+    settingsBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (window.innerWidth < 768) {
+            const willOpen = mobileSettingsMenu.classList.contains('hidden');
+            mobileSettingsMenu.classList.toggle('hidden');
+            if (willOpen) renderMobileSettingsMenu();
+            return;
+        }
         document.body.appendChild(SettingsModal());
     };
 
-    // Language toggle button
+    // Language toggle button (desktop; folded into mobile gear menu on < md)
     const langBtn = document.createElement('button');
     langBtn.type = 'button';
     const currentLang = getLang();
-    langBtn.className = 'flex items-center px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[12px] font-bold text-white/75 hover:text-white hover:bg-white/10 hover:border-white/20 transition-colors';
+    langBtn.className = 'hidden md:flex items-center px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[12px] font-bold text-white/75 hover:text-white hover:bg-white/10 hover:border-white/20 transition-colors';
     langBtn.title = currentLang === 'zh-CN' ? t('web.switchToEn') : t('web.switchToZh');
     langBtn.textContent = currentLang === 'zh-CN' ? 'EN' : '中文';
     langBtn.onclick = () => setLang(currentLang === 'zh-CN' ? 'en' : 'zh-CN');
 
-    // Account Sign-In / Cross-Device Sync Pill (Google, X, Facebook, Apple)
+    // Account Sign-In / Cross-Device Sync Pill (desktop; folded into mobile gear menu on < md)
     const accountBtn = document.createElement('button');
     accountBtn.id = 'header-account-btn';
     accountBtn.type = 'button';
@@ -303,15 +357,15 @@ export function Header(navigate) {
         const session = getAccountSession();
         if (session) {
             const initial = String(session.name || session.email || 'U').slice(0, 1).toUpperCase();
-            accountBtn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-primary/40 bg-primary/15 hover:bg-primary/25 text-[12px] font-bold text-white transition-colors max-w-[150px]';
+            accountBtn.className = 'hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-primary/40 bg-primary/15 hover:bg-primary/25 text-[12px] font-bold text-white transition-colors max-w-[150px]';
             accountBtn.title = `Signed in via ${session.provider === 'twitter' ? 'X' : session.provider} (${session.email || session.name}) — click to sync keys & settings`;
             accountBtn.innerHTML = session.avatar
-                ? `<img src="${String(session.avatar).replace(/"/g, '&quot;')}" class="w-4 h-4 rounded-full object-cover shrink-0"><span class="truncate hidden sm:inline">${String(session.name || 'Account').replace(/</g, '&lt;')}</span>`
-                : `<span class="w-4 h-4 rounded-full bg-primary text-black text-[10px] font-black flex items-center justify-center shrink-0">${initial}</span><span class="truncate hidden sm:inline">${String(session.name || 'Account').replace(/</g, '&lt;')}</span>`;
+                ? `<img src="${String(session.avatar).replace(/"/g, '&quot;')}" class="w-4 h-4 rounded-full object-cover shrink-0"><span class="truncate">${String(session.name || 'Account').replace(/</g, '&lt;')}</span>`
+                : `<span class="w-4 h-4 rounded-full bg-primary text-black text-[10px] font-black flex items-center justify-center shrink-0">${initial}</span><span class="truncate">${String(session.name || 'Account').replace(/</g, '&lt;')}</span>`;
         } else {
-            accountBtn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-[12px] font-bold text-white transition-colors';
+            accountBtn.className = 'hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-[12px] font-bold text-white transition-colors';
             accountBtn.title = 'Sign in with Google, X, Facebook, or Apple to sync API keys & settings across devices';
-            accountBtn.innerHTML = `<span>👤</span><span class="hidden sm:inline">Sign In</span>`;
+            accountBtn.innerHTML = `<span>👤</span><span>Sign In</span>`;
         }
     };
     accountBtn.onclick = () => openAccountModal(() => renderAccountBtn());
@@ -321,6 +375,7 @@ export function Header(navigate) {
     rightPart.appendChild(langBtn);
     rightPart.appendChild(accountBtn);
     rightPart.appendChild(settingsBtn);
+    rightPart.appendChild(mobileSettingsMenu);
 
     navBar.appendChild(leftPart);
     navBar.appendChild(rightPart);
