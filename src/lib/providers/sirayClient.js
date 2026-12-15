@@ -26,14 +26,21 @@ export const SIRAY_CURATED_IMAGE_MODELS = [
 ];
 
 export const SIRAY_CURATED_VIDEO_MODELS = [
-    { id: 'alibaba/happywan-text-to-video', name: 'HappyWan T2V', mode: 't2v', family: 'alibaba', aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
-    { id: 'alibaba/happywan-image-to-video', name: 'HappyWan I2V', mode: 'i2v', family: 'alibaba', aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
-    { id: 'alibaba/happywan-text-to-video-spicy', name: 'HappyWan T2V Spicy', mode: 't2v', family: 'alibaba', aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
-    { id: 'alibaba/happywan-image-to-video-spicy', name: 'HappyWan I2V Spicy', mode: 'i2v', family: 'alibaba', aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
-    { id: 'bytedance/seedance-2.5-t2v', name: 'Seedance 2.5 T2V', mode: 't2v', family: 'bytedance', aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['480p', '720p', '1080p'] },
-    { id: 'bytedance/seedance-2.5-i2v', name: 'Seedance 2.5 I2V', mode: 'i2v', family: 'bytedance', aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['480p', '720p', '1080p'] },
-    { id: 'kuaishou/kling-4.0-t2v', name: 'Kling 4.0 T2V', mode: 't2v', family: 'kuaishou', aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['720p', '1080p'] },
-    { id: 'kuaishou/kling-4.0-i2v', name: 'Kling 4.0 I2V', mode: 'i2v', family: 'kuaishou', aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['720p', '1080p'] },
+    { id: 'alibaba/happywan-text-to-video', name: 'HappyWan T2V', mode: 't2v', family: 'alibaba', supportsAudio: true, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'alibaba/happywan-image-to-video', name: 'HappyWan I2V', mode: 'i2v', family: 'alibaba', supportsAudio: true, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'alibaba/happywan-reference-to-video', name: 'HappyWan Ref2V', mode: 'ref2v', family: 'alibaba', supportsAudio: true, supportsMultiRef: true, maxImages: 9, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'alibaba/happywan-text-to-video-spicy', name: 'HappyWan T2V Spicy', mode: 't2v', family: 'alibaba', supportsAudio: true, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'alibaba/happywan-image-to-video-spicy', name: 'HappyWan I2V Spicy', mode: 'i2v', family: 'alibaba', supportsAudio: true, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'alibaba/happywan-reference-to-video-spicy', name: 'HappyWan Ref2V Spicy', mode: 'ref2v', family: 'alibaba', supportsAudio: true, supportsMultiRef: true, maxImages: 9, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10, 15], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'bytedance/seedance-2.5-t2v', name: 'Seedance 2.5 T2V', mode: 't2v', family: 'bytedance', supportsAudio: true, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'bytedance/seedance-2.5-i2v', name: 'Seedance 2.5 I2V', mode: 'i2v', family: 'bytedance', supportsAudio: true, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'bytedance/seedance-2.5-ref2v', name: 'Seedance 2.5 Ref2V', mode: 'ref2v', family: 'bytedance', supportsAudio: true, supportsMultiRef: true, maxImages: 9, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'bytedance/seedance-2.5-ref2v-spicy', name: 'Seedance 2.5 Ref2V Spicy', mode: 'ref2v', family: 'bytedance', supportsAudio: true, supportsMultiRef: true, maxImages: 9, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'kuaishou/kling-4.0-t2v', name: 'Kling 4.0 T2V', mode: 't2v', family: 'kuaishou', supportsAudio: true, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['720p', '1080p'] },
+    { id: 'kuaishou/kling-4.0-i2v', name: 'Kling 4.0 I2V', mode: 'i2v', family: 'kuaishou', supportsAudio: true, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['720p', '1080p'] },
+    { id: 'kuaishou/kling-4.0-ref2v', name: 'Kling 4.0 Ref2V', mode: 'ref2v', family: 'kuaishou', supportsAudio: true, supportsMultiRef: true, maxImages: 9, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['720p', '1080p'] },
+    { id: 'alibaba/wan-3.0-ref2v', name: 'Wan 3.0 Ref2V', mode: 'ref2v', family: 'alibaba', supportsAudio: true, supportsMultiRef: true, maxImages: 9, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 10], resolutions: ['480p', '720p', '1080p'] },
+    { id: 'vidu/vidu-q4-ref2v', name: 'Vidu Q4 Ref2V', mode: 'ref2v', family: 'vidu', supportsAudio: true, supportsMultiRef: true, maxImages: 7, aspectRatios: ['16:9', '9:16', '1:1'], durations: [5, 8], resolutions: ['720p', '1080p'] },
 ];
 
 function getKeyOrThrow() {
@@ -47,13 +54,22 @@ function normalizeSirayModel(raw) {
     const types = Array.isArray(raw.supported_endpoint_types) ? raw.supported_endpoint_types : [];
     const isImage = types.includes('image-generation');
     const isVideo = types.includes('video-generation');
-    if (!isImage && !isVideo) return null;
+    const isAudio = types.includes('audio-generation') || types.includes('speech') || types.includes('tts');
+    if (!isImage && !isVideo && !isAudio) return null;
 
     let mode = 't2i';
-    if (isImage) {
+    if (isAudio) {
+        mode = /lipsync|lip-sync|avatar/i.test(id) ? 'lipsync' : (/clone/i.test(id) ? 'voice-clone' : 'voice');
+    } else if (isImage) {
         mode = /(-i2i|-edit|-ref2i|layerize|upscale)/i.test(id) ? 'i2i' : 't2i';
     } else if (isVideo) {
-        mode = /(image-to-video|-i2v|ref2v|reference-to-video|video-edit|video-extend)/i.test(id) ? 'i2v' : 't2v';
+        if (/(ref2v|reference-to-video|omni-reference|multi-ref)/i.test(id)) {
+            mode = 'ref2v';
+        } else if (/(image-to-video|-i2v|video-edit|video-extend)/i.test(id)) {
+            mode = 'i2v';
+        } else {
+            mode = 't2v';
+        }
     }
 
     const family = raw.owned_by || String(id).split('/')[0] || 'siray';
@@ -70,22 +86,34 @@ function normalizeSirayModel(raw) {
         mode,
         family,
         provider: 'siray',
-        aspectRatios: isVideo ? ['16:9', '9:16', '1:1'] : ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'],
+        supportsAudio: isVideo,
+        supportsMultiRef: mode === 'ref2v',
+        aspectRatios: isVideo ? ['16:9', '9:16', '1:1', '4:3', '3:4'] : ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'],
         resolutions: isVideo ? ['480p', '720p', '1080p'] : ['1k', '2k', '4k'],
         durations: isVideo ? [5, 10] : [],
-        maxImages: mode === 'i2i' ? 10 : 1,
+        maxImages: mode === 'i2i' || mode === 'ref2v' ? 10 : 1,
     };
 }
 
 export function getSirayModels(category = 'image') {
     const synced = getSyncedModels('siray');
-    const curated = category === 'video' ? SIRAY_CURATED_VIDEO_MODELS : SIRAY_CURATED_IMAGE_MODELS;
+    const curated = category === 'video'
+        ? SIRAY_CURATED_VIDEO_MODELS
+        : (category === 'image' ? SIRAY_CURATED_IMAGE_MODELS : []);
     const byId = new Map();
 
     curated.forEach((m) => byId.set(m.id, { ...m, provider: 'siray' }));
     synced.forEach((m) => {
-        const isVideo = m.mode === 't2v' || m.mode === 'i2v';
-        if ((category === 'video' && isVideo) || (category === 'image' && !isVideo)) {
+        const isVideo = m.mode === 't2v' || m.mode === 'i2v' || m.mode === 'ref2v';
+        const isVoice = m.mode === 'voice' || m.mode === 'voice-clone' || m.mode === 'audio';
+        const isLipSync = m.mode === 'lipsync';
+        const isImage = !isVideo && !isVoice && !isLipSync;
+        if (
+            (category === 'video' && isVideo) ||
+            (category === 'image' && isImage) ||
+            (category === 'voice' && isVoice) ||
+            (category === 'lipsync' && isLipSync)
+        ) {
             byId.set(m.id, { ...m, provider: 'siray' });
         }
     });
@@ -248,9 +276,25 @@ export async function generateSirayVideo(params) {
     if (params.aspect_ratio) payload.aspect_ratio = params.aspect_ratio;
     if (params.duration) payload.duration = Number(params.duration);
     if (params.resolution) payload.size = String(params.resolution).toLowerCase();
-    if (params.image_url) payload.image = params.image_url;
-    if (params.last_image) payload.end_image = params.last_image;
-    if (params.images_list?.length > 1) payload.images = params.images_list;
+
+    const imagesList = Array.isArray(params.images_list) ? params.images_list.filter(Boolean) : [];
+    const isRef2V = params.mode === 'ref2v' || /ref2v|reference-to-video/i.test(String(params.model || '')) || imagesList.length > 1;
+    if (isRef2V && imagesList.length > 0) {
+        payload.images = imagesList;
+    } else if (params.image_url) {
+        payload.image = params.image_url;
+    }
+    if (params.last_image && !isRef2V) payload.end_image = params.last_image;
+    if (Array.isArray(params.videos_list) && params.videos_list.length > 0) {
+        payload.videos = params.videos_list;
+    }
+    if (Array.isArray(params.audios_list) && params.audios_list.length > 0) {
+        payload.audios = params.audios_list;
+    }
+    const audioFlag = params.enable_audio ?? params.generate_audio;
+    if (typeof audioFlag === 'boolean') {
+        payload.generate_audio = audioFlag;
+    }
 
     params.onProgress?.({ status: 'submitting' });
     const submitUrl = `${SIRAY_BASE}/video/generations`;

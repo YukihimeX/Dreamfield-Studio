@@ -5,6 +5,7 @@ const { register: registerWan2gp } = require('./lib/wan2gpProvider');
 const { register: registerStorageManager } = require('./lib/storageManager');
 const { register: registerCloudStorage } = require('./lib/cloudStorage');
 const { register: registerHttpProxy } = require('./lib/httpProxy');
+const { register: registerAccountAuth } = require('./lib/accountAuth');
 
 process.on('uncaughtException', (err) => {
     console.error('Uncaught exception:', err);
@@ -77,8 +78,9 @@ app.whenReady().then(() => {
         registerStorageManager();
         registerCloudStorage();
         registerHttpProxy();
+        registerAccountAuth();
     } catch (err) {
-        console.error('Failed to register Dreamfield storage/cloud/http handlers:', err);
+        console.error('Failed to register Dreamfield storage/cloud/http/auth handlers:', err);
     }
 
     try {

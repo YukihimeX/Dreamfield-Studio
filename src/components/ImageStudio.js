@@ -31,7 +31,13 @@ import { openElementModal } from './ElementModal.js';
 import { getSavedElements, resolveElementsInPrompt } from '../lib/elementsStore.js';
 import { mergeReferenceImagesToJpeg } from '../lib/imageMerger.js';
 import { expandPromptMatrix, buildCompareJobs } from '../lib/promptMatrix.js';
-import { estimateGenerationCost, formatUsd } from '../lib/balanceAndCost.js';
+import {
+    estimateGenerationCost,
+    formatUsd,
+    getProviderBalanceDisplay,
+    fetchAllConfiguredBalances,
+} from '../lib/balanceAndCost.js';
+import { renderAspectRatioIcon } from '../lib/aspectRatioIcons.js';
 import { t } from '../lib/i18n.js';
 
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -223,9 +229,21 @@ export function ImageStudio() {
                 ☑ Select
             </button>
 
+            <!-- Refresh Gallery -->
+            <button id="gal-refresh-btn" type="button" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-bold text-white/75 hover:text-primary transition-all" title="Refresh Gallery">
+                <span class="gal-refresh-icon inline-block">↻</span>
+                <span class="hidden sm:inline">Refresh</span>
+            </button>
+
             <!-- Cloud Gallery Read-Back Sync -->
             <button id="gal-cloud-sync-btn" type="button" class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-cyan-500/25 bg-cyan-500/10 hover:bg-cyan-500/20 text-[11px] font-bold text-cyan-300 transition-all" title="Pull & Push gallery index with Cloud Storage (Google Drive / S3 / WebDAV)">
                 <span>☁ Sync</span>
+            </button>
+
+            <!-- Active Provider Live Balance Pill -->
+            <button id="gal-balance-pill" type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-emerald-400/25 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] font-bold text-emerald-300 transition-all" title="Active provider balance — click to refresh">
+                <span>💰</span>
+                <span id="gal-balance-text">Balance</span>
             </button>
 
             <!-- Auto-save folder status pill -->
@@ -610,12 +628,12 @@ export function ImageStudio() {
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="opacity-40 shrink-0"><path d="M6 9l6 6 6-6"/></svg>
     `;
 
-    // Aspect Ratio Pill
+    // Aspect Ratio Pill (with dynamic proportional square / rectangle icon)
     const arBtn = document.createElement('button');
     arBtn.type = 'button';
     arBtn.id = 'df-ar-btn';
     arBtn.className = 'flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white/85 transition-all';
-    arBtn.innerHTML = `<span class="opacity-50">▢</span><span id="df-ar-label">1:1</span>`;
+    arBtn.innerHTML = `<span id="df-ar-icon" class="text-primary flex items-center"></span><span id="df-ar-label">1:1</span>`;
 
     // Resolution / Quality Pill
     const qualityBtn = document.createElement('button');
@@ -691,12 +709,7 @@ export function ImageStudio() {
     leftControls.appendChild(compareBtn);
 
     const rightControls = document.createElement('div');
-    rightControls.className = 'flex items-center gap-2 ml-auto';
-
-    // Estimated Batch Cost + Auto-Merge Savings Badge
-    const costBadge = document.createElement('div');
-    costBadge.id = 'df-cost-badge';
-    costBadge.className = 'hidden sm:flex flex-col items-end leading-tight text-right';
+    rightControls.className = 'flex flex-col items-end gap-1 ml-auto';
 
     // Non-blocking Generate / Queue button
     const generateBtn = document.createElement('button');
@@ -705,8 +718,13 @@ export function ImageStudio() {
     generateBtn.className = 'bg-primary text-black px-5 md:px-6 py-2.5 rounded-xl font-black text-xs md:text-sm hover:brightness-110 active:scale-95 transition-all flex items-center gap-2 shadow-lg shadow-cyan-500/20 whitespace-nowrap';
     generateBtn.onclick = () => triggerGenerate();
 
-    rightControls.appendChild(costBadge);
+    // Estimated Batch Cost + Balance + Auto-Merge Savings directly BELOW the Generate button
+    const costBadge = document.createElement('div');
+    costBadge.id = 'df-cost-badge';
+    costBadge.className = 'flex flex-col items-end leading-tight text-right pr-0.5';
+
     rightControls.appendChild(generateBtn);
+    rightControls.appendChild(costBadge);
     controlsRow.appendChild(leftControls);
     controlsRow.appendChild(rightControls);
     composerCard.appendChild(controlsRow);
@@ -1194,6 +1212,8 @@ export function ImageStudio() {
             modeEl.textContent = effectiveMode;
         }
 
+        const arIcon = arBtn.querySelector('#df-ar-icon');
+        if (arIcon) arIcon.innerHTML = renderAspectRatioIcon(state.aspectRatio, { size: 13 });
         const arLabel = arBtn.querySelector('#df-ar-label');
         if (arLabel) arLabel.textContent = state.aspectRatio;
 
@@ -1270,7 +1290,15 @@ export function ImageStudio() {
         updateGenerateButtonLabel();
     }
 
-    function updateGenerateButtonLabel() {
+    function updateImageBalancePill(snapshot = null) {
+        const bal = getProviderBalanceDisplay(state.provider, snapshot);
+        const pMeta = getProviderMeta(state.provider);
+        const el = toolbar.querySelector('#gal-balance-text');
+        if (el) el.textContent = `${pMeta.badge}: ${bal.label}`;
+        return bal;
+    }
+
+    function updateGenerateButtonLabel(snapshot = null) {
         const runningOrQueued = queueJobs.filter((j) => j.status === 'running' || j.status === 'queued').length;
         const modelObj = getSelectedModelObj();
         const elResolved = resolveElementsInPrompt(state.prompt);
@@ -1289,10 +1317,15 @@ export function ImageStudio() {
             mergedInput: state.autoMergeRefs && rawInputCount >= 2,
             resolution: state.resolution,
         });
+        const bal = updateImageBalancePill(snapshot);
 
         if (costBadge) {
             costBadge.innerHTML = `
-                <span class="text-[11px] font-mono font-bold text-white/70">${est.label}</span>
+                <div class="flex items-center gap-1.5 text-[10px] font-mono">
+                    <span class="font-bold text-white/80">Est. Cost: <span class="text-primary">${escapeHtml(est.label)}</span></span>
+                    <span class="text-white/25">·</span>
+                    <span class="${bal.ok ? 'text-emerald-300' : 'text-white/45'}">Bal: ${escapeHtml(bal.label)}</span>
+                </div>
                 ${est.savedCost > 0 ? `<span class="text-[9px] font-black text-emerald-400">Merged · Saved ${formatUsd(est.savedCost)}</span>` : ''}
             `;
         }
@@ -1534,8 +1567,8 @@ export function ImageStudio() {
         syncBtn.onclick = async (e) => {
             e.stopPropagation();
             const target = state.pickerProviderTab !== 'all' ? state.pickerProviderTab : state.provider;
-            if (!['wavespeed', 'siray'].includes(target) && !target.startsWith('custom_')) {
-                alert('Select WaveSpeedAI, Siray.ai, or a Custom API tab to sync live models from the provider.');
+            if (!['muapi', 'wavespeed', 'siray'].includes(target) && !target.startsWith('custom_')) {
+                alert('Select Muapi.ai, WaveSpeedAI, Siray.ai, or a Custom API tab to sync live models from the provider.');
                 return;
             }
             syncBtn.textContent = 'Syncing...';
@@ -1571,18 +1604,21 @@ export function ImageStudio() {
             <div class="text-[10px] font-bold uppercase tracking-widest text-white/45 px-2 pb-2 mb-2 border-b border-white/10">Aspect Ratio</div>
             <div class="grid grid-cols-2 gap-1.5">
                 ${ars.map((r) => `
-                    <button type="button" data-ar="${escapeHtml(r)}" class="ar-opt px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between border transition-all ${
+                    <button type="button" data-ar="${escapeHtml(r)}" class="ar-opt px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 border transition-all ${
                         state.aspectRatio === r
                             ? 'bg-primary/20 border-primary/50 text-primary'
                             : 'bg-white/5 border-white/5 text-white/80 hover:bg-white/10'
                     }">
-                        <span>${escapeHtml(r)}</span>
+                        <span class="flex items-center gap-2">
+                            ${renderAspectRatioIcon(r, { size: 14 })}
+                            <span>${escapeHtml(r)}</span>
+                        </span>
                         ${state.aspectRatio === r ? '<span>✓</span>' : ''}
                     </button>
                 `).join('')}
             </div>
         `;
-        positionPopover(arBtn, 220);
+        positionPopover(arBtn, 250);
         popover.querySelectorAll('.ar-opt').forEach((btn) => {
             btn.onclick = (e) => {
                 e.stopPropagation();
@@ -1909,7 +1945,7 @@ export function ImageStudio() {
                     ` : `
                         <div class="w-9 h-9 rounded-full border-2 border-primary/30 border-t-primary animate-spin"></div>
                         <div class="text-xs font-bold text-white">${escapeHtml(job.statusMessage || (job.status === 'queued' ? 'Queued' : 'Generating...'))}</div>
-                        <div class="text-[10px] font-mono text-white/45">${job.status === 'running' ? `${elapsedSec}s elapsed` : 'Waiting for slot'}${job.batchTotal > 1 ? ` · #${job.batchIndex}/${job.batchTotal}` : ''}</div>
+                        <div class="job-elapsed text-[10px] font-mono text-white/45" data-running="${job.status === 'running' ? '1' : '0'}" data-started-at="${job.startedAt || 0}" data-batch-suffix="${job.batchTotal > 1 ? ` · #${job.batchIndex}/${job.batchTotal}` : ''}">${job.status === 'running' ? `${elapsedSec}s elapsed` : 'Waiting for slot'}${job.batchTotal > 1 ? ` · #${job.batchIndex}/${job.batchTotal}` : ''}</div>
                         ${pct > 0 ? `<div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden mt-1"><div class="h-full bg-primary transition-all" style="width:${pct}%"></div></div>` : ''}
                     `}
                 </div>
@@ -2175,7 +2211,25 @@ export function ImageStudio() {
         renderGallery();
     };
 
+    async function refreshImageGallery() {
+        const icon = toolbar.querySelector('.gal-refresh-icon');
+        if (icon) icon.classList.add('animate-spin');
+        try {
+            galleryItems = await listGalleryItems('image');
+            renderGallery();
+        } finally {
+            setTimeout(() => icon?.classList.remove('animate-spin'), 350);
+        }
+    }
+
     toolbar.querySelector('#gal-clear-failed').onclick = () => imageQueue.clearFailed();
+    toolbar.querySelector('#gal-refresh-btn').onclick = () => refreshImageGallery();
+    toolbar.querySelector('#gal-balance-pill').onclick = async () => {
+        const txt = toolbar.querySelector('#gal-balance-text');
+        if (txt) txt.textContent = '...';
+        try { await fetchAllConfiguredBalances(); } catch (_) { /* ignore */ }
+        updateGenerateButtonLabel();
+    };
     toolbar.querySelector('#gal-cloud-sync-btn').onclick = async (e) => {
         const btn = e.currentTarget;
         const prev = btn.innerHTML;
@@ -2228,24 +2282,30 @@ export function ImageStudio() {
         renderGallery();
     });
 
-    // Tick elapsed timer while jobs are actively running
+    // Tick elapsed timer in-place without rebuilding gallery DOM cards (zero flicker / thrashing)
     setInterval(() => {
-        if (queueJobs.some((j) => j.status === 'running')) {
-            renderGallery();
-        }
+        if (!queueJobs.some((j) => j.status === 'running')) return;
+        const now = Date.now();
+        galleryGrid.querySelectorAll('.job-elapsed[data-running="1"]').forEach((el) => {
+            const startedAt = Number(el.dataset.startedAt) || 0;
+            const sec = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
+            el.textContent = `${sec}s elapsed${el.dataset.batchSuffix || ''}`;
+        });
     }, 1000);
 
     window.addEventListener('dreamfield:providers-updated', () => {
         refreshProviderFilterOptions();
         syncComposerUI();
     });
+    window.addEventListener('dreamfield:balances-updated', (e) => {
+        updateGenerateButtonLabel(e.detail);
+    });
     window.addEventListener('dreamfield:elements-updated', () => {
         renderElementsBar();
         updateGenerateButtonLabel();
     });
-    window.addEventListener('dreamfield:gallery-synced', async () => {
-        galleryItems = await listGalleryItems('image');
-        renderGallery();
+    window.addEventListener('dreamfield:gallery-synced', () => {
+        refreshImageGallery();
     });
 
     // Initial hydration
@@ -2253,10 +2313,7 @@ export function ImageStudio() {
     refreshStorageStatusBadge();
     syncComposerUI();
     autoResizeTextarea();
-    listGalleryItems('image').then((items) => {
-        galleryItems = items;
-        renderGallery();
-    });
+    refreshImageGallery();
 
     return container;
 }

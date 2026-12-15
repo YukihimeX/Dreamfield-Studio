@@ -5,6 +5,7 @@ import { ImageStudio } from './components/ImageStudio.js';
 import { VideoStudio } from './components/VideoStudio.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { captureGDriveOAuthCallbackFromHash } from './lib/mobileCloudSync.js';
+import { handleWebOAuthRedirect } from './lib/accountAuth.js';
 
 // Capture Google Drive OAuth2 redirect token on mobile PWA return
 const capturedDriveToken = captureGDriveOAuthCallbackFromHash();
@@ -85,6 +86,8 @@ navigate('image');
 if (capturedDriveToken) {
   setTimeout(() => document.body.appendChild(SettingsModal(null, 'cloud')), 250);
 }
+// Complete any returning Google/X/Facebook/Apple web OAuth redirect
+handleWebOAuthRedirect().catch(() => {});
 
 // Event Listener for Navigation
 window.addEventListener('navigate', (e) => {
