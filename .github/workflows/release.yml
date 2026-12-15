@@ -244,13 +244,16 @@ jobs:
           if [ -f RELEASE_NOTES.md ]; then
             TAG="$TAG" node -e '
               const fs = require("fs");
-              const tag = process.env.TAG || "";
+              const tag = (process.env.TAG || "").trim();
               const md = fs.readFileSync("RELEASE_NOTES.md", "utf8");
-              const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-              const re = new RegExp(`^##\\s+${escaped}\\b[\\s\\S]*?(?=\\n##\\s+v|$)`, "m");
-              const m = md.match(re);
-              if (m) {
-                fs.appendFileSync("release-body.md", "\n" + m[0].trim() + "\n\n---\n");
+              const sections = md.split(/\n(?=##\s+)/);
+              const match = sections.find((s) => {
+                const firstLine = s.split(/\r?\n/, 1)[0].trim();
+                return firstLine === `## ${tag}` || firstLine.startsWith(`## ${tag} `);
+              });
+              if (match) {
+                const cleaned = match.replace(/\n---\s*$/, "").trim();
+                fs.appendFileSync("release-body.md", "\n" + cleaned + "\n\n---\n");
               }
             '
           fi

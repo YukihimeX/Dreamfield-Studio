@@ -20,10 +20,10 @@ const ACCOUNT_SESSION_KEY = 'dreamfield_account_session_v1';
 const ACCOUNT_CONFIG_KEY = 'dreamfield_account_config_v1';
 
 export const OAUTH_PROVIDERS = [
-    { id: 'google', label: 'Google', supabaseProvider: 'google', color: '#4285F4', badge: 'G' },
-    { id: 'twitter', label: 'X (Twitter)', supabaseProvider: 'twitter', color: '#111111', badge: '𝕏' },
-    { id: 'facebook', label: 'Facebook', supabaseProvider: 'facebook', color: '#1877F2', badge: 'f' },
-    { id: 'apple', label: 'Apple', supabaseProvider: 'apple', color: '#ffffff', badge: '' },
+    { id: 'google', label: 'Google', supabaseProvider: 'google', fallbackProviders: [], dashboardName: 'Google', color: '#4285F4', badge: 'G' },
+    { id: 'twitter', label: 'X (Twitter)', supabaseProvider: 'x', fallbackProviders: ['twitter'], dashboardName: 'X / Twitter (OAuth 2.0)', color: '#111111', badge: '𝕏' },
+    { id: 'facebook', label: 'Facebook', supabaseProvider: 'facebook', fallbackProviders: [], dashboardName: 'Facebook', color: '#1877F2', badge: 'f' },
+    { id: 'apple', label: 'Apple', supabaseProvider: 'apple', fallbackProviders: [], dashboardName: 'Apple', color: '#ffffff', badge: '' },
 ];
 
 function safeLS() {
@@ -236,6 +236,66 @@ function normalizeUserSession(providerId, user, tokens = {}) {
 }
 
 /**
+ * Queries Supabase `/auth/v1/settings` using the Publishable / Anon key to check
+ * which social OAuth providers are currently enabled on the user's project.
+ */
+export async function fetchSupabaseAuthSettings(supabaseUrl, apiKey) {
+    const cleanUrl = String(supabaseUrl || '').trim().replace(/\/+$/, '');
+    const cleanKey = String(apiKey || '').trim();
+    if (!cleanUrl || !cleanKey) return null;
+    try {
+        const resp = await httpRequest({
+            url: `${cleanUrl}/auth/v1/settings`,
+            method: 'GET',
+            headers: { apikey: cleanKey },
+            timeoutMs: 10_000,
+        });
+        if (!resp.ok) return null;
+        return await resp.json().catch(() => null);
+    } catch (_) {
+        return null;
+    }
+}
+
+/**
+ * Resolves the exact Supabase provider slug (e.g. 'x' with automatic fallback to
+ * legacy 'twitter') and throws a structured `PROVIDER_NOT_ENABLED` error before
+ * redirecting if the provider is still turned off in Supabase Dashboard.
+ */
+export async function resolveSupabaseOAuthProvider(prov, cfg, settingsOverride = undefined) {
+    const candidates = [prov.supabaseProvider, ...(prov.fallbackProviders || [])].filter(Boolean);
+    const settings = settingsOverride !== undefined
+        ? settingsOverride
+        : await fetchSupabaseAuthSettings(cfg.supabaseUrl, cfg.supabaseAnonKey);
+
+    const external = settings?.external;
+    if (external && typeof external === 'object') {
+        for (const slug of candidates) {
+            if (external[slug] === true) return slug;
+        }
+        const anyKnownFalse = candidates.some((slug) => external[slug] === false);
+        if (anyKnownFalse) {
+            const callbackUrl = `${cfg.supabaseUrl}/auth/v1/callback`;
+            const appOrigin = typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+                ? `${window.location.origin}${window.location.pathname}`
+                : 'https://yukihimex.github.io/Dreamfield-Studio/';
+            const err = new Error(
+                `${prov.label} sign-in is disabled in your Supabase project.\n` +
+                `1. Open Supabase Dashboard → Authentication → Sign In / Providers → ${prov.dashboardName || prov.label}, toggle it ON, and save your OAuth Client ID & Secret (Callback URL: ${callbackUrl}).\n` +
+                `2. Under Authentication → URL Configuration → Redirect URLs, add: ${appOrigin} and http://127.0.0.1:*/oauth-callback`
+            );
+            err.code = 'PROVIDER_NOT_ENABLED';
+            err.provider = prov;
+            err.callbackUrl = callbackUrl;
+            err.redirectUrl = appOrigin;
+            throw err;
+        }
+    }
+
+    return candidates[0];
+}
+
+/**
  * Starts OAuth sign-in with Google, X (Twitter), Facebook, or Apple.
  * Uses Electron loopback OAuth in desktop builds or browser redirect in web mode.
  */
@@ -251,6 +311,7 @@ export async function signInWithOAuthProvider(providerId) {
         throw err;
     }
 
+    const resolvedProviderSlug = await resolveSupabaseOAuthProvider(prov, cfg);
     const { verifier, challenge } = await createPkcePair();
 
     // ── Electron Desktop Flow (system browser -> localhost callback) ──
@@ -259,7 +320,7 @@ export async function signInWithOAuthProvider(providerId) {
             provider: prov.id,
             authorizeBaseUrl: `${cfg.supabaseUrl}/auth/v1/authorize`,
             extraParams: {
-                provider: prov.supabaseProvider,
+                provider: resolvedProviderSlug,
                 code_challenge: challenge,
                 code_challenge_method: 's256',
             },
@@ -292,7 +353,7 @@ export async function signInWithOAuthProvider(providerId) {
         ls?.setItem('dreamfield_oauth_pending_provider', prov.id);
         const redirectTo = `${window.location.origin}${window.location.pathname}`;
         const authUrl = new URL(`${cfg.supabaseUrl}/auth/v1/authorize`);
-        authUrl.searchParams.set('provider', prov.supabaseProvider);
+        authUrl.searchParams.set('provider', resolvedProviderSlug);
         authUrl.searchParams.set('redirect_to', redirectTo);
         authUrl.searchParams.set('code_challenge', challenge);
         authUrl.searchParams.set('code_challenge_method', 's256');

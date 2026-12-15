@@ -434,3 +434,21 @@ test('accountAuth supports Google/X/Facebook/Apple and AES-256-GCM vault encrypt
     );
 });
 
+test('accountAuth resolveSupabaseOAuthProvider prefers x, falls back to twitter, and catches disabled providers', async () => {
+    const { OAUTH_PROVIDERS, resolveSupabaseOAuthProvider } = await import('../src/lib/accountAuth.js');
+    const xProv = OAUTH_PROVIDERS.find((p) => p.id === 'twitter');
+    const gProv = OAUTH_PROVIDERS.find((p) => p.id === 'google');
+    const cfg = { supabaseUrl: 'https://demo.supabase.co', supabaseAnonKey: 'sb_publishable_demo' };
+
+    assert.equal(xProv.supabaseProvider, 'x');
+    assert.equal(await resolveSupabaseOAuthProvider(xProv, cfg, { external: { x: true, twitter: false } }), 'x');
+    assert.equal(await resolveSupabaseOAuthProvider(xProv, cfg, { external: { x: false, twitter: true } }), 'twitter');
+    assert.equal(await resolveSupabaseOAuthProvider(xProv, cfg, null), 'x');
+
+    await assert.rejects(
+        () => resolveSupabaseOAuthProvider(gProv, cfg, { external: { google: false } }),
+        (err) => err.code === 'PROVIDER_NOT_ENABLED' && err.message.includes('Authentication → Sign In / Providers')
+    );
+});
+
+
