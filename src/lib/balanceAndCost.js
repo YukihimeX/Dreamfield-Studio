@@ -66,6 +66,7 @@ export function estimateGenerationCost({
     mergedInput = false,
     resolution = '',
     duration = 5,
+    audioEnabled = false,
 }) {
     if (provider === 'local') {
         return { unitCost: 0, totalCost: 0, savedCost: 0, isEstimate: false, label: 'Free (Local)' };
@@ -76,18 +77,47 @@ export function estimateGenerationCost({
     const rawInputs = Math.max(0, Number(inputImageCount) || 0);
     const effectiveInputs = mergedInput && rawInputs > 1 ? 1 : rawInputs;
 
-    if (mediaType === 'video') {
-        const secs = Math.max(1, Number(duration) || 5);
-        const match = FALLBACK_VIDEO_PER_SEC.find((r) => r.match.test(id));
-        const resMul = /1080p|4k/i.test(String(resolution)) ? 1.45 : (/480p/i.test(String(resolution)) ? 0.6 : 1);
-        const rate = typeof modelObj?.price === 'number' ? modelObj.price / 5 : (match?.perSec ?? 0.10);
-        const unitCost = Number((rate * secs * resMul).toFixed(4));
+    if (mediaType === 'voice' || mediaType === 'audio') {
+        const unitCost = typeof modelObj?.price === 'number'
+            ? modelObj.price
+            : (/minimax/i.test(id) ? 0.15 : (/elevenlabs/i.test(id) ? 0.05 : (/suno/i.test(id) ? 0.09 : 0.03)));
         const totalCost = Number((unitCost * count).toFixed(4));
         return {
             unitCost,
             totalCost,
             savedCost: 0,
-            isEstimate: true,
+            isEstimate: typeof modelObj?.price !== 'number',
+            label: `~${formatUsd(totalCost)}`,
+        };
+    }
+
+    if (mediaType === 'lipsync') {
+        const unitCost = typeof modelObj?.price === 'number'
+            ? modelObj.price
+            : (/kling-v2/i.test(id) ? 0.50 : (/omnihuman/i.test(id) ? 0.25 : 0.15));
+        const totalCost = Number((unitCost * count).toFixed(4));
+        return {
+            unitCost,
+            totalCost,
+            savedCost: 0,
+            isEstimate: typeof modelObj?.price !== 'number',
+            label: `~${formatUsd(totalCost)}`,
+        };
+    }
+
+    if (mediaType === 'video') {
+        const secs = Math.max(1, Number(duration) || 5);
+        const match = FALLBACK_VIDEO_PER_SEC.find((r) => r.match.test(id));
+        const resMul = /1080p|4k/i.test(String(resolution)) ? 1.45 : (/480p/i.test(String(resolution)) ? 0.6 : 1);
+        const audioMul = audioEnabled ? 1.25 : 1;
+        const rate = typeof modelObj?.price === 'number' ? modelObj.price / 5 : (match?.perSec ?? 0.10);
+        const unitCost = Number((rate * secs * resMul * audioMul).toFixed(4));
+        const totalCost = Number((unitCost * count).toFixed(4));
+        return {
+            unitCost,
+            totalCost,
+            savedCost: 0,
+            isEstimate: typeof modelObj?.price !== 'number',
             label: `~${formatUsd(totalCost)}`,
         };
     }
@@ -115,6 +145,28 @@ export function estimateGenerationCost({
         isEstimate: typeof modelObj?.price !== 'number',
         label: `~${formatUsd(totalCost)}`,
     };
+}
+
+/**
+ * Returns formatted balance info for a specific provider from the cached snapshot.
+ */
+export function getProviderBalanceDisplay(providerId, snapshot = null) {
+    if (providerId === 'local') {
+        return { configured: true, ok: true, label: 'Free (Local)', balance: null };
+    }
+    const snap = snapshot || getCachedBalances();
+    const entry = snap?.providers?.find((p) => p.provider === providerId);
+    if (!entry) {
+        const hasKey = Boolean(getProviderApiKey(providerId));
+        return { configured: hasKey, ok: false, label: hasKey ? 'Check bal' : 'No key', balance: null };
+    }
+    if (!entry.configured) {
+        return { configured: false, ok: false, label: 'No key', balance: null };
+    }
+    if (entry.ok) {
+        return { configured: true, ok: true, label: entry.unitLabel, balance: entry.balance, bonus: entry.bonus || 0 };
+    }
+    return { configured: true, ok: false, label: 'Bal N/A', balance: null, error: entry.error };
 }
 
 // ── Daily Spend Ledger ────────────────────────────────────────────────────────

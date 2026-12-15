@@ -3,6 +3,7 @@ import { Header } from './components/Header.js';
 import { ImageStudio } from './components/ImageStudio.js';
 import { VideoStudio } from './components/VideoStudio.js';
 import { SettingsModal } from './components/SettingsModal.js';
+import { handleWebOAuthRedirect } from './lib/accountAuth.js';
 
 const app = document.querySelector('#app');
 let contentArea;
@@ -66,6 +67,9 @@ app.appendChild(contentArea);
 
 // Initial Route
 navigate('image');
+
+// Complete any returning Google/X/Facebook/Apple web OAuth redirect
+handleWebOAuthRedirect().catch(() => {});
 
 // Event Listener for Navigation
 window.addEventListener('navigate', (e) => {

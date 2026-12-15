@@ -1,0 +1,37 @@
+# Dreamfield-Studio Release Notes
+
+## v2.3.1
+
+### ✨ New Features
+- **Muapi.ai "Sync Live Models"**: Added live model catalog sync (`GET /api/v1/models`) for **Muapi.ai** in **Settings → API Providers** as well as inside the Image, Video, and Lip Sync model pickers — automatically normalizing active `T2I`, `I2I`, `T2V`, `I2V`, `Ref2V`, `Lip Sync`, and `Voice / Audio` models with live USD pricing and input field schemas.
+- **Video Studio: Audio Enable Toggle**: Added a persistent **🔊 Audio On / 🔇 Audio Off** toggle in the Video Studio composer, automatically mapping to each provider/model's exact audio field (`generate_audio`, `enable_audio`, `generate_audio_switch`, `sound`) across Muapi.ai, WaveSpeedAI, and Siray.ai, and factoring audio into live cost estimates.
+- **Video Studio: `I2V` & `Ref2V` Multi-Media Reference Mode**: Added dedicated `Text → Video (T2V)`, `I2V (Start / End)`, and `Ref2V (Multi-Media)` mode tabs and model filters so you are no longer limited to Start Frame and End Frame — attach up to 9 reference images (`@image1..9`), reference video clips (`@video1..3`), and reference audio clips (`@audio1..3`) with drag-and-drop support across Muapi Omni Reference, Siray Ref2V (HappyWan / Seedance 2.5 / Kling 4.0 / Wan 3.0 / Vidu Q4), and WaveSpeed Ref2V models.
+- **Proportional Square & Rectangle Aspect Ratio Icons**: Upgraded aspect ratio buttons and pickers in both **Image Studio** and **Video Studio** with crisp proportional square (`1:1`), horizontal rectangle (`16:9`, `21:9`, `4:3`, `3:2`), vertical rectangle (`9:16`, `3:4`, `2:3`), and `auto` SVG symbols.
+- **Account Sign-In (Google / X / Facebook / Apple) & Cross-Device Encrypted Sync**:
+  - Added **👤 Sign In** in the Header and a new **👤 Account & Sync** tab in Settings supporting **Google**, **X (Twitter)**, **Facebook**, and **Apple** OAuth sign-in.
+  - End-to-end encrypts your API keys (`Muapi`, `WaveSpeed`, `Siray`, Custom APIs), favorite models, `@ Elements`, and studio preferences with **PBKDF2 + AES-256-GCM** so logging in on another device immediately restores your workspace (via Supabase Auth, connected Google Drive / S3 / WebDAV Cloud Vault, or copyable `DFSYNC:` codes).
+- **Refresh Gallery + Live Balance & Cost Right Below "Generate"**:
+  - Added **↻ Refresh** gallery buttons and active-provider **💰 Balance** pills to both **Image Studio** and **Video Studio**.
+  - Moved the live cost & balance readout (`Est. Cost: ~$... · Bal: $...`) directly underneath the **Generate** button in Image, Video, and Lip Sync / Voice studios.
+- **Lip Sync & Higgsfield-Style Voice / Audio Studio**:
+  - Upgraded the **Lip Sync** tab into a dual-section **🎙 Lip Sync** + **🔊 Voice & Audio** studio that dynamically surfaces every API provider offering Voice/Audio or Lip Sync services (Muapi ElevenLabs v4, Seed TTS 3.0, Fish S2.1 Pro, MiniMax Speech 2.6 / Voice Clone, Suno Speech / Music, MMAudio v2, OmniHuman, Kling Avatar; WaveSpeed MiniMax Speech, Dia TTS, MMAudio, OmniHuman, InfiniteTalk, LatentSync; plus synced Siray / Custom voice models).
+  - Added a 1-click **🎙 Use in Lip Sync →** bridge to load generated voice audio directly into Lip Sync.
+
+### 🛠 Bug Fixes & Optimizations
+- **Fixed Google Drive Cloud Gallery Sync Crash**: Replaced undefined `ensureGDriveAccessToken` with `refreshGDriveTokenIfNeeded` and corrected the swapped parameter order in `ensureGDriveFolder` inside `electron/lib/cloudStorage.js`.
+- **Eliminated 1-Second Gallery DOM Thrashing**: Updated `ImageStudio.js` so running-job elapsed timers update `.job-elapsed` text nodes in-place instead of clearing and re-rendering the entire gallery grid every second.
+- **Fixed Header Queue Counter Clobbering**: Aggregated active and queued counts across both Image and Video queues in `Header.js` so concurrent jobs never hide each other's live status pill.
+- **Fixed Video Studio Live Sync & Duplicate Handlers**: Removed duplicate `onchange` assignments and added listeners for `dreamfield:providers-updated`, `dreamfield:balances-updated`, and `dreamfield:gallery-synced`.
+- **Electron CORS Proxy for Muapi & Accurate Spend Tracking**: Routed Muapi JSON requests through Electron's main-process HTTP proxy when available and forwarded `audioEnabled` + live model pricing into daily spend tracking.
+- **CI & Automated Release Notes**: Added `.github/workflows/ci.yml` for continuous testing/build validation and enhanced `.github/workflows/release.yml` to inject versioned release notes from `RELEASE_NOTES.md` directly into published GitHub Releases.
+
+---
+
+## v2.3.0
+
+- **Smart Zero-Crop Multi-Image Auto-Merger (`🧩 Merge N→1`)**: Combines multiple reference images into a single `≤5000×5000px` JPEG to save multi-image API fees, with live `👁 Preview Merge`.
+- **`@ Elements` / Soul ID Presets**: Reusable characters, styles, products, and scenes with `@` live prompt autocomplete and up to 6 reference photos + optional LoRA.
+- **Live API Funds / Credits Box & Cost Estimator**: Real-time balances for Muapi, WaveSpeedAI, and Siray + Today's Estimated Spend.
+- **`⚖ A-B Model Compare & Prompt Variable Matrix`**: Side-by-side multi-model comparison with locked seed and `{a|b|c}` wildcard expansion.
+- **1-Click `🎬 Animate in Video Studio`**: Send generated images straight to Video Studio as Start Frame.
+- **Bidirectional Cloud Gallery Sync & Automated PC + Mobile Multi-OS Releases**.

@@ -272,3 +272,126 @@ test('cloudStorage mergeGalleryIndexArrays deduplicates by id and preserves clou
     assert.equal(merged[1].favorite, true);
     assert.equal(merged[1].cloudUrl, 'https://drive.google.com/file/d/abc/view');
 });
+
+test('Muapi normalizeMuapiModel classifies image, i2v, ref2v, lipsync, and voice/TTS models accurately', async () => {
+    const { normalizeMuapiModel, applyMuapiAudioParam } = await import('../src/lib/muapi.js');
+
+    const ref2v = normalizeMuapiModel({
+        name: 'seedance-2-mini-omni-reference',
+        category: 'Image to Video',
+        group_of: 'video',
+        cost: 0.35,
+        is_enabled: 1,
+        is_coming_soon: false,
+        input_fields: ['prompt', 'images_list', 'videos_list', 'audios_list', 'generate_audio'],
+    });
+    assert.equal(ref2v.mode, 'ref2v');
+    assert.equal(ref2v.mediaCategory, 'video');
+    assert.equal(ref2v.supportsAudio, true);
+    assert.equal(ref2v.supportsMultiRef, true);
+    assert.equal(ref2v.price, 0.35);
+
+    const voice = normalizeMuapiModel({
+        name: 'elevenlabs-v4',
+        category: 'Text to Audio',
+        group_of: 'audio',
+        cost: 0.08,
+        is_enabled: 1,
+        input_fields: ['prompt', 'voice_id'],
+    });
+    assert.equal(voice.mode, 'voice');
+    assert.equal(voice.mediaCategory, 'voice');
+
+    const lipsync = normalizeMuapiModel({
+        name: 'omnihuman-2-0',
+        category: 'Audio to Video',
+        group_of: 'avatar',
+        cost: 0.4,
+        is_enabled: 1,
+        input_fields: ['image_url', 'audio_url'],
+    });
+    assert.equal(lipsync.mode, 'lipsync');
+    assert.equal(lipsync.lipsyncInputType, 'image');
+
+    const comingSoon = normalizeMuapiModel({ name: 'future-model', category: 'Text to Image', is_coming_soon: true });
+    assert.equal(comingSoon, null);
+
+    // Verify applyMuapiAudioParam maps to each model's exact audio field
+    const p1 = {};
+    applyMuapiAudioParam(p1, true, { inputFields: ['generate_audio_switch'] });
+    assert.equal(p1.generate_audio_switch, true);
+
+    const p2 = {};
+    applyMuapiAudioParam(p2, false, { inputFields: ['sound'] });
+    assert.equal(p2.sound, 'off');
+
+    const p3 = {};
+    applyMuapiAudioParam(p3, true, { inputFields: ['enable_audio'] });
+    assert.equal(p3.enable_audio, true);
+});
+
+test('aspectRatioIcons renders proportional square, landscape, portrait, and auto icons', async () => {
+    const { parseAspectRatioDimensions, renderAspectRatioIcon, getAspectRatioSymbol } = await import('../src/lib/aspectRatioIcons.js');
+
+    const sq = parseAspectRatioDimensions('1:1');
+    assert.equal(sq.kind, 'square');
+    assert.equal(sq.width, sq.height);
+    assert.equal(getAspectRatioSymbol('1:1'), '◻');
+
+    const wide = parseAspectRatioDimensions('16:9');
+    assert.equal(wide.kind, 'landscape');
+    assert.ok(wide.width > wide.height);
+    assert.equal(getAspectRatioSymbol('16:9'), '▭');
+
+    const tall = parseAspectRatioDimensions('9:16');
+    assert.equal(tall.kind, 'portrait');
+    assert.ok(tall.height > tall.width);
+    assert.equal(getAspectRatioSymbol('9:16'), '▯');
+
+    const svg = renderAspectRatioIcon('16:9', { size: 14 });
+    assert.ok(svg.includes('<svg') && svg.includes('<rect'));
+});
+
+test('Unified video models include ref2v and voice providers expose Voice & LipSync services', async () => {
+    const { getUnifiedVideoModels, getVoiceAndLipSyncProviders } = await import('../src/lib/providers/index.js');
+    const videos = getUnifiedVideoModels();
+    assert.ok(videos.some((m) => m.mode === 't2v'), 'Should include T2V models');
+    assert.ok(videos.some((m) => m.mode === 'i2v'), 'Should include I2V models');
+    assert.ok(videos.some((m) => m.mode === 'ref2v'), 'Should include Ref2V multi-media models');
+
+    const voiceProvs = getVoiceAndLipSyncProviders();
+    const ids = voiceProvs.map((p) => p.id);
+    assert.ok(ids.includes('muapi'), 'Muapi should appear as a Voice & LipSync provider');
+    assert.ok(ids.includes('wavespeed'), 'WaveSpeed should appear as a Voice & LipSync provider');
+    assert.ok(voiceProvs.every((p) => p.hasVoice || p.hasLipSync));
+});
+
+test('balanceAndCost accounts for video audioEnabled and voice/lipsync pricing', async () => {
+    const { estimateGenerationCost } = await import('../src/lib/balanceAndCost.js');
+    const noAudio = estimateGenerationCost({ provider: 'siray', modelId: 'bytedance/seedance-2.5-t2v', mediaType: 'video', duration: 5, resolution: '720p', audioEnabled: false });
+    const withAudio = estimateGenerationCost({ provider: 'siray', modelId: 'bytedance/seedance-2.5-t2v', mediaType: 'video', duration: 5, resolution: '720p', audioEnabled: true });
+    assert.ok(withAudio.totalCost > noAudio.totalCost, 'Enabling native audio should increase estimated video cost');
+
+    const voiceCost = estimateGenerationCost({ provider: 'muapi', modelId: 'elevenlabs-v4', modelObj: { id: 'elevenlabs-v4', price: 0.08 }, mediaType: 'voice' });
+    assert.equal(voiceCost.totalCost, 0.08);
+});
+
+test('accountAuth supports Google/X/Facebook/Apple and AES-256-GCM vault encryption roundtrip', async () => {
+    const { OAUTH_PROVIDERS, encryptVaultPayload, decryptVaultPayload } = await import('../src/lib/accountAuth.js');
+    const providerIds = OAUTH_PROVIDERS.map((p) => p.id);
+    assert.deepEqual(providerIds, ['google', 'twitter', 'facebook', 'apple']);
+
+    const samplePayload = JSON.stringify({ keys: { muapi: 'mk_test_123', siray: 'sk_test_456' }, favoriteModels: ['muapi::nano-banana-pro'] });
+    const encrypted = await encryptVaultPayload(samplePayload, 'super-secret-passphrase');
+    assert.equal(encrypted.alg, 'PBKDF2-SHA256-AES256GCM');
+    assert.ok(!encrypted.ct.includes('mk_test_123'));
+
+    const decrypted = await decryptVaultPayload(encrypted, 'super-secret-passphrase');
+    assert.equal(decrypted, samplePayload);
+
+    await assert.rejects(
+        () => decryptVaultPayload(encrypted, 'wrong-passphrase'),
+        /Could not decrypt synced vault/
+    );
+});
+

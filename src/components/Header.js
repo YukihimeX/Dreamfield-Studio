@@ -1,4 +1,6 @@
 import { SettingsModal } from './SettingsModal.js';
+import { openAccountModal } from './AccountModal.js';
+import { getAccountSession } from '../lib/accountAuth.js';
 import { t, getLang, setLang } from '../lib/i18n.js';
 import {
     fetchAllConfiguredBalances,
@@ -85,18 +87,24 @@ export function Header(navigate) {
     const rightPart = document.createElement('div');
     rightPart.className = 'flex items-center gap-2 shrink-0 relative';
 
-    // Live Queue Status Pill (updates automatically via custom event)
+    // Live Queue Status Pill (aggregates across both Image & Video queues accurately)
+    const queueCountsByType = {};
     const queuePill = document.createElement('div');
     queuePill.id = 'header-queue-pill';
     queuePill.className = 'hidden items-center gap-2 px-3 py-1.5 rounded-lg bg-primary/15 border border-primary/30 text-primary text-xs font-bold';
     queuePill.innerHTML = `<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span><span id="header-queue-text">0 active</span>`;
     window.addEventListener('dreamfield:queue-update', (e) => {
-        const { active = 0, queued = 0 } = e.detail || {};
-        const total = active + queued;
+        const { mediaType = 'image', active = 0, queued = 0 } = e.detail || {};
+        queueCountsByType[mediaType] = { active, queued };
+        const totals = Object.values(queueCountsByType).reduce(
+            (acc, c) => ({ active: acc.active + (c.active || 0), queued: acc.queued + (c.queued || 0) }),
+            { active: 0, queued: 0 }
+        );
+        const total = totals.active + totals.queued;
         if (total > 0) {
             queuePill.classList.remove('hidden');
             queuePill.classList.add('flex');
-            const label = queued > 0 ? `${active} running · ${queued} queued` : `${active} generating`;
+            const label = totals.queued > 0 ? `${totals.active} running · ${totals.queued} queued` : `${totals.active} generating`;
             const textEl = queuePill.querySelector('#header-queue-text');
             if (textEl) textEl.textContent = label;
         } else {
@@ -287,7 +295,31 @@ export function Header(navigate) {
     langBtn.textContent = currentLang === 'zh-CN' ? 'EN' : '中文';
     langBtn.onclick = () => setLang(currentLang === 'zh-CN' ? 'en' : 'zh-CN');
 
+    // Account Sign-In / Cross-Device Sync Pill (Google, X, Facebook, Apple)
+    const accountBtn = document.createElement('button');
+    accountBtn.id = 'header-account-btn';
+    accountBtn.type = 'button';
+    const renderAccountBtn = () => {
+        const session = getAccountSession();
+        if (session) {
+            const initial = String(session.name || session.email || 'U').slice(0, 1).toUpperCase();
+            accountBtn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-primary/40 bg-primary/15 hover:bg-primary/25 text-[12px] font-bold text-white transition-colors max-w-[150px]';
+            accountBtn.title = `Signed in via ${session.provider === 'twitter' ? 'X' : session.provider} (${session.email || session.name}) — click to sync keys & settings`;
+            accountBtn.innerHTML = session.avatar
+                ? `<img src="${String(session.avatar).replace(/"/g, '&quot;')}" class="w-4 h-4 rounded-full object-cover shrink-0"><span class="truncate hidden sm:inline">${String(session.name || 'Account').replace(/</g, '&lt;')}</span>`
+                : `<span class="w-4 h-4 rounded-full bg-primary text-black text-[10px] font-black flex items-center justify-center shrink-0">${initial}</span><span class="truncate hidden sm:inline">${String(session.name || 'Account').replace(/</g, '&lt;')}</span>`;
+        } else {
+            accountBtn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-[12px] font-bold text-white transition-colors';
+            accountBtn.title = 'Sign in with Google, X, Facebook, or Apple to sync API keys & settings across devices';
+            accountBtn.innerHTML = `<span>👤</span><span class="hidden sm:inline">Sign In</span>`;
+        }
+    };
+    accountBtn.onclick = () => openAccountModal(() => renderAccountBtn());
+    window.addEventListener('dreamfield:account-updated', renderAccountBtn);
+    renderAccountBtn();
+
     rightPart.appendChild(langBtn);
+    rightPart.appendChild(accountBtn);
     rightPart.appendChild(settingsBtn);
 
     navBar.appendChild(leftPart);

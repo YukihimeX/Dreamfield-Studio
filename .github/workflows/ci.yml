@@ -1,0 +1,37 @@
+name: CI — Tests & Build Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Unit Tests, Vite Build & Electron Syntax Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install --workspaces=false --no-audit --no-fund
+
+      - name: Run unit test suite
+        run: npm test
+
+      - name: Build Vite frontend bundle
+        run: npm run vite:build
+
+      - name: Verify Electron main-process syntax
+        run: |
+          node --check electron/main.js
+          node --check electron/preload.js
+          for f in electron/lib/*.js; do node --check "$f"; done

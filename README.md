@@ -4,46 +4,59 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.0`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.1`)
 
-Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, storage, and packaging upgrades:
+Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.1`
+- **Muapi.ai Live Model Sync (`↻ Sync Live Models`)**: Fetch all live enabled Muapi models (`GET /api/v1/models`) straight from **Settings → API Providers** or inside the Image, Video, and Lip Sync model pickers — automatically normalizing Image (`T2I`/`I2I`), Video (`T2V`/`I2V`/`Ref2V`), Lip Sync, and Voice/Audio models with live USD pricing and input schemas.
+- **Video Studio Audio Toggle + `I2V` & `Ref2V` Multi-Media Mode**:
+  - Added a persistent **🔊 Audio On / 🔇 Audio Off** toggle forwarded to Muapi (`generate_audio` / `enable_audio` / `generate_audio_switch` / `sound`), WaveSpeedAI, and Siray.ai.
+  - Added dedicated **Text → Video (`T2V`)**, **Start/End Frames (`I2V`)**, and **Multi-Media Reference (`Ref2V`)** modes so you can attach up to 9 reference images (`@image1..9`), reference videos (`@video1..3`), and reference audio clips (`@audio1..3`) instead of being limited to Start/End frames.
+- **Proportional Square & Rectangle Aspect Ratio Icons**: Aspect ratio pills and pickers in both **Image Studio** and **Video Studio** now display proportional square (`1:1`), horizontal rectangle (`16:9`, `21:9`, `4:3`, `3:2`), vertical rectangle (`9:16`, `3:4`, `2:3`), and `auto` icons.
+- **Account Sign-In (Google / X / Facebook / Apple) & Encrypted Cross-Device Sync**: Sign in from the Header (**👤 Sign In**) or **Settings → 👤 Account & Sync** to end-to-end encrypt (**PBKDF2 + AES-256-GCM**) and sync your API keys, custom providers, favorite models, `@ Elements`, and studio settings across devices via Supabase Auth, Cloud Storage Vault (Google Drive / S3 / WebDAV), or portable `DFSYNC:` codes.
+- **Refresh Gallery + Live Balance & Cost Right Below "Generate"**: Both **Image Studio** and **Video Studio** now feature a **↻ Refresh** gallery button, active provider **💰 Balance** pill, and live `Est. Cost · Bal` readout directly beneath the **Generate** button.
+- **Lip Sync + Higgsfield-Style Voice & Audio Services**: The **Lip Sync** tab now features **🎙 Lip Sync** and **🔊 Voice & Audio** sections that dynamically list every API offering Voice/Audio or Lip Sync models (Muapi ElevenLabs v4, Seed TTS 3.0, Fish S2.1, MiniMax Speech/Clone, Suno, MMAudio, OmniHuman, Kling Avatar; WaveSpeed MiniMax Speech, Dia TTS, MMAudio, OmniHuman, InfiniteTalk, LatentSync; plus synced Siray / Custom APIs) with 1-click **🎙 Use in Lip Sync →** handoff.
+- **Stability & Performance Fixes**: Fixed Google Drive gallery sync crash, eliminated 1-second full-DOM gallery rebuilds in Image Studio while jobs run, fixed multi-queue header counters across concurrent Image + Video jobs, and wired Electron CORS-safe HTTP proxying for Muapi.
 
 ### 1. Higgsfield-Style Gallery, Lightbox, `@ Elements` & Non-Blocking Batch Queue
-- **Always-Visible Gallery Workspace**: Replaced the single-image canvas takeover and narrow history strip with a responsive, searchable Gallery grid (`S / M / L` density, provider filter, `★` favorites filter) backed by **IndexedDB** (with automatic migration of legacy `muapi_history` items).
+- **Always-Visible Gallery Workspace**: Replaced the single-image canvas takeover and narrow history strip with a responsive, searchable Gallery grid (`S / M / L` density, provider filter, `★` favorites filter, **↻ Refresh**) backed by **IndexedDB** (with automatic migration of legacy `muapi_history` items).
 - **`@ Elements` / Soul ID Presets**: Save reusable Characters (Soul IDs), Styles, Products, or Scenes once with up to 6 reference photos, trigger descriptions, and optional LoRA weights. Type `@` in the prompt box (with live autocomplete) or click a chip in the `@ Elements` bar to auto-inject references, prompt text, and LoRA on every generation.
 - **Smart Multi-Image Auto-Merge (Zero-Crop Cost Saver)**: Whenever 2+ input images are attached (ideal for **Seedream 5.5**, **Kling Image 4.0**, **Nano Banana**, etc.), toggle **🧩 Merge N→1 (Save Cost)** to automatically pack them into **1 single JPEG** without rigid templates or cropping — keeping original sizes when similar, automatically averaging sizes (scaling large down & small up) when sizes differ widely, capping cleanly at `5000 × 5000 px`, with a live **👁 Preview Merge** modal.
-- **Live API Funds / Credits Box & Cost Estimator**: Displays real-time remaining account balances for **Muapi.ai**, **WaveSpeedAI**, and **Siray.ai** right in the top bar (plus **Today's Estimated Spend**), alongside live per-batch cost estimates and exact Auto-Merge savings next to **Generate ✨**.
+- **Live API Funds / Credits Box & Cost Estimator**: Displays real-time remaining account balances for **Muapi.ai**, **WaveSpeedAI**, and **Siray.ai** right in the top bar and inside both Image & Video tabs (plus **Today's Estimated Spend**), alongside live per-batch cost estimates and exact Auto-Merge savings right below **Generate ✨**.
 - **⚖ A-B Model Compare & Prompt Variable Matrix**: Compare 2–4 models across providers side-by-side with a locked shared seed and inline `{option A|option B}` wildcard expansion.
 - **1-Click "🎬 Animate in Video Studio"**: Launch any generated image straight from a Gallery card or Lightbox into **Video Studio** as the Start Frame with prompt and I2V model auto-selected.
-- **Concurrent Batch & Queue Engine**: Pick `1× / 2× / 3× / 4×` directly on the composer bar and queue as many independent jobs as you want without locking the prompt box (configurable 1–8 concurrent API jobs). Active jobs appear immediately as live shimmer cards with elapsed timers, progress bars, cancel (`✕`), and one-click retry on failure.
+- **Concurrent Batch & Queue Engine**: Pick `1× / 2× / 3× / 4×` directly on the composer bar and queue as many independent jobs as you want without locking the prompt box (configurable 1–8 concurrent API jobs). Active jobs appear immediately as live shimmer cards with in-place elapsed timers, progress bars, cancel (`✕`), and one-click retry on failure.
 - **Zero-Loss Model Swapping & Persistent Drafts**: Swapping models, switching providers, or attaching/pausing reference images (supports drag-and-drop and `Ctrl+V` clipboard paste) **never wipes** your prompt, negative prompt, seed, steps, CFG, LoRA, or input images — and persists across tab switches and app restarts.
 - **Full Lightbox Inspector, Before/After Compare & Bulk Actions**: Click any image or video for a split-view inspector (`← / → / Esc`) with an interactive **Before / After Slider** for Image-to-Image comparisons, one-click **↻ Reuse Prompt & All Settings**, **🎬 Animate in Video Studio**, **Prompt Only**, **🖼 Use as Reference (I2I)**, **⚡ Queue Variant**, **📂 Show in Folder**, and **☁ Upload Now**. Use **☑ Select** in the gallery toolbar for bulk download, bulk favorite, or bulk delete, plus `Ctrl+K` (model picker) and `/` (gallery search) shortcuts.
 - **Enable Safety Checker Toggle (Off by Default)**: Configurable in both Image/Video controls and **Settings → API Providers** (disabled by default, explicitly sending `enable_safety_checker: false` to WaveSpeedAI, Muapi, and compatible custom providers).
 - **Bidirectional Cloud Gallery Sync & JSON Backup**: Push/pull `dreamfield-gallery-index.json` across Google Drive, S3/R2, or WebDAV to mirror your Gallery between PC and Mobile, plus 1-click **↓ Export JSON / ↑ Import JSON** for APIs, `@ Elements`, and favorites.
 
-### 2. Multi-Provider API Support (WaveSpeedAI, Siray.ai, Muapi & Custom APIs)
-- **WaveSpeedAI (`api.wavespeed.ai/api/v3`)**: Native T2I, I2I, T2V, and I2V client with curated defaults, one-click **↻ Sync Live Models** (`GET /api/v3/models`), signed direct media upload (`POST /api/v3/media/uploads`), and async prediction polling.
-- **Siray.ai (`api.siray.ai/v1`)**: Native image & video client (Seedream 5.5, Z-Image, Nano Banana 2.1, Qwen Image 3, Kling Image 4.0, HappyWan, Seedance 2.5, Kling 4.0) with live **↻ Sync** (`GET /v1/models`) and direct base64 data-URL I2I support.
+### 2. Multi-Provider API Support (Muapi.ai, WaveSpeedAI, Siray.ai & Custom APIs)
+- **Muapi.ai (`api.muapi.ai/api/v1`)**: Native T2I, I2I, T2V, I2V, Ref2V (Omni Reference), Lip Sync, and Voice/Audio client with one-click **↻ Sync Live Models** (`GET /api/v1/models`) and live pricing/schema sync.
+- **WaveSpeedAI (`api.wavespeed.ai/api/v3`)**: Native T2I, I2I, T2V, I2V, Ref2V, Lip Sync, and Voice/Audio client with curated defaults, one-click **↻ Sync Live Models** (`GET /api/v3/models`), signed direct media upload (`POST /api/v3/media/uploads`), and async prediction polling.
+- **Siray.ai (`api.siray.ai/v1`)**: Native image & video client (Seedream 5.5, Z-Image, Nano Banana 2.1, Qwen Image 3, Kling Image 4.0, HappyWan T2V/I2V/Ref2V, Seedance 2.5 T2V/I2V/Ref2V, Kling 4.0 T2V/I2V/Ref2V, Wan 3.0 Ref2V, Vidu Q4 Ref2V) with live **↻ Sync** (`GET /v1/models`) and direct base64 data-URL I2I support.
 - **Unlimited Custom API Providers (OpenAI & Streamable HTTP)**: Add any custom provider in **Settings → API Providers** supporting:
   - **OpenAI Images API** (`/images/generations`, `url` and `b64_json`)
   - **OpenAI Chat — Streamable HTTP / SSE** (`/chat/completions` with `stream: true`, multimodal reference images, and SSE image extraction for OpenRouter, Gemini proxies, NewAPI, OneAPI, etc.)
   - **Async Submit + Poll REST** gateways
   - Routed through Electron's main-process HTTP/SSE proxy (`electron/lib/httpProxy.js`) to avoid browser CORS blocks.
-- **Unified Searchable Model Picker**: Filter across `All`, `Muapi.ai`, `WaveSpeedAI`, `Siray.ai`, custom providers, and `Local AI` (`sd.cpp` / `Wan2GP`) with instant search and `★` favorite model pinning — available in both **Image Studio** and **Video Studio**.
+- **Unified Searchable Model Picker**: Filter across `All`, `Muapi.ai`, `WaveSpeedAI`, `Siray.ai`, custom providers, and `Local AI` (`sd.cpp` / `Wan2GP`) with instant search, mode filters (`T2I`/`I2I` or `T2V`/`I2V`/`Ref2V`), and `★` favorite model pinning — available in **Image Studio**, **Video Studio**, and **Lip Sync & Voice Studio**.
 
 ### 3. Automatic Local PC Saving & Cloud Storage Sync
 - **Local Output Folder Auto-Save (`electron/lib/storageManager.js`)**: Choose any folder on your PC in **Settings → Local Storage** to automatically download every finished image and video, organize **By Date (`YYYY-MM-DD`)**, **By Model**, or **Flat**, write optional `.json` metadata sidecars, and optionally mirror every file into a local Google Drive / OneDrive / Dropbox sync folder.
-- **Direct Cloud Storage Sync (`electron/lib/cloudStorage.js`)**: Configure background auto-uploads or manual per-image uploads in **Settings → Cloud Sync** to:
+- **Direct Cloud Storage Sync (`electron/lib/cloudStorage.js`)**: Configure background auto-uploads, bidirectional gallery sync, or encrypted account vault sync in **Settings → Cloud Sync** to:
   - **Google Drive** (OAuth 2.0 PKCE browser sign-in or direct access token + Drive API v3)
   - **S3-Compatible Storage** (Cloudflare R2, AWS S3, Backblaze B2, MinIO, Wasabi via native AWS Signature V4)
   - **WebDAV** (Nextcloud, OwnCloud, Synology NAS, Koofr, Jianguoyun)
 
-### 4. Automated Multi-OS Desktop + Mobile Releases
-- Automated GitHub Actions release pipeline ([`.github/workflows/release.yml`](.github/workflows/release.yml)) automatically creates a GitHub Release on every `v*` tag push and attaches individual per-device installers (no giant full zip):
+### 4. Automated Multi-OS Desktop + Mobile Releases & CI
+- Continuous Integration ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs unit tests, Vite bundle verification, and Electron syntax checks on every push & PR to `main`.
+- Automated GitHub Actions release pipeline ([`.github/workflows/release.yml`](.github/workflows/release.yml)) automatically builds and publishes standalone per-device installers straight to GitHub Releases on every `v*` tag push (with release notes pulled from [`RELEASE_NOTES.md`](RELEASE_NOTES.md)):
   - **Windows (x64)**: `Dreamfield-Studio-Setup-<ver>-x64.exe` & `Dreamfield-Studio-Portable-<ver>-x64.exe`
   - **macOS (Apple Silicon M1–M4)**: `Dreamfield-Studio-macOS-<ver>-arm64.dmg`
   - **macOS (Intel)**: `Dreamfield-Studio-macOS-<ver>-x64.dmg`
-  - **Linux (x64)**: `Dreamfield-Studio-Linux-<ver>-x64.AppImage` & `Dreamfield-Studio-Linux-<ver>-x64.deb`
+  - **Linux (x64)**: `Dreamfield-Studio-Linux-<ver>-x86_64.AppImage` & `Dreamfield-Studio-Linux-<ver>-amd64.deb`
   - **Android**: `Dreamfield-Studio-Android-<ver>-universal.apk`
   - **iOS**: `Dreamfield-Studio-iOS-<ver>-unsigned.ipa` (for AltStore/Sideloadly) + Live HTTPS Mobile PWA at [`https://yukihimex.github.io/Dreamfield-Studio/`](https://yukihimex.github.io/Dreamfield-Studio/)
 
@@ -54,8 +67,8 @@ Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **
 ### Option A: Automatic PC + Mobile GitHub Actions Release (Recommended)
 Push any `v*` tag to trigger [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds and publishes all individual OS & Mobile files straight to your GitHub Releases page automatically:
 ```bash
-git tag v2.3.0
-git push origin v2.3.0
+git tag v2.3.1
+git push origin v2.3.1
 ```
 Or trigger manually via **GitHub → Actions → Build & Release All Platforms (PC + Mobile) → Run workflow**.
 

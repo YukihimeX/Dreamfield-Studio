@@ -1,4 +1,6 @@
 import { LocalModelManager } from './LocalModelManager.js';
+import { buildAccountSyncPanel } from './AccountModal.js';
+import { getAccountConfig, getAccountSession, pushSettingsToAccount } from '../lib/accountAuth.js';
 import { isLocalAIAvailable } from '../lib/localInferenceClient.js';
 import {
     getProviderApiKey,
@@ -40,7 +42,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     header.innerHTML = `
         <div class="flex items-center gap-2.5">
             <h2 class="text-base font-black text-white m-0">Dreamfield-Studio ${t('settings.title')}</h2>
-            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">v2.3</span>
+            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">v2.3.1</span>
         </div>
         <button id="settings-close-btn" type="button" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center">✕</button>
     `;
@@ -49,6 +51,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     // ── Tabs ──────────────────────────────────────────────────────────────────
     const TABS = [
         { id: 'api', label: `🔑 ${t('settings.providers')}` },
+        { id: 'account', label: '👤 Account & Sync' },
         { id: 'storage', label: `📂 ${t('settings.storage')}` },
         { id: 'cloud', label: `☁ ${t('settings.cloud')}` },
         ...(isLocalAIAvailable() ? [{ id: 'local', label: `⚡ ${t('settings.localModels')}` }] : []),
@@ -106,7 +109,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
             <div class="flex flex-col gap-3">
                 <div class="flex items-center justify-between">
                     <h3 class="text-xs font-black uppercase tracking-wider text-white/80">Built-In Providers</h3>
-                    <span class="text-[11px] text-white/40">Keys stay locally on your device</span>
+                    <span class="text-[11px] text-white/40">Keys stay locally (or encrypted in your Account)</span>
                 </div>
 
                 <!-- Muapi.ai -->
@@ -117,7 +120,10 @@ export function SettingsModal(onClose, initialTab = 'api') {
                             <span class="font-bold text-white">Muapi.ai</span>
                             <span class="text-[10px] ${muapiKey ? 'text-emerald-400' : 'text-white/35'}">${muapiKey ? '● Configured' : '○ Not set'}</span>
                         </div>
-                        <a href="https://muapi.ai/access-keys" target="_blank" rel="noreferrer" class="text-[11px] text-primary hover:underline">Get key ↗</a>
+                        <div class="flex items-center gap-3">
+                            <button id="sync-muapi" type="button" class="text-[11px] font-bold text-cyan-300 hover:underline">↻ Sync Live Models</button>
+                            <a href="https://muapi.ai/access-keys" target="_blank" rel="noreferrer" class="text-[11px] text-primary hover:underline">Get key ↗</a>
+                        </div>
                     </div>
                     <input id="key-muapi" type="password" value="${escapeHtml(muapiKey)}" placeholder="Paste Muapi access key..." class="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-primary/60">
                 </div>
@@ -286,6 +292,10 @@ export function SettingsModal(onClose, initialTab = 'api') {
 
         panel.querySelector('#save-builtin-keys').onclick = (e) => {
             saveBuiltins();
+            const session = getAccountSession();
+            if (session && getAccountConfig().autoSync) {
+                pushSettingsToAccount().catch(() => {});
+            }
             e.target.textContent = '✓ Saved!';
             setTimeout(() => { e.target.textContent = 'Save Keys & Settings'; switchTab('api'); }, 900);
         };
@@ -322,6 +332,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
 
         const bindSync = (btnId, providerId) => {
             const btn = panel.querySelector(btnId);
+            if (!btn) return;
             btn.onclick = async () => {
                 saveBuiltins();
                 btn.textContent = 'Syncing...';
@@ -337,6 +348,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
                 }
             };
         };
+        bindSync('#sync-muapi', 'muapi');
         bindSync('#sync-wavespeed', 'wavespeed');
         bindSync('#sync-siray', 'siray');
 
@@ -833,6 +845,8 @@ export function SettingsModal(onClose, initialTab = 'api') {
         body.innerHTML = '';
         if (id === 'api') {
             body.appendChild(buildApiPanel());
+        } else if (id === 'account') {
+            body.appendChild(buildAccountSyncPanel());
         } else if (id === 'storage') {
             body.appendChild(await buildStoragePanel());
         } else if (id === 'cloud') {

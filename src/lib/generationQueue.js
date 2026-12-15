@@ -175,6 +175,7 @@ export class GenerationQueue {
                     aspectRatio: p.aspect_ratio || '1:1',
                     resolution: p.resolution || '',
                     duration: p.duration || null,
+                    enableAudio: typeof (p.enable_audio ?? p.generate_audio) === 'boolean' ? Boolean(p.enable_audio ?? p.generate_audio) : undefined,
                     seed: res.seed ?? p.seed ?? -1,
                     steps: p.steps,
                     guidanceScale: p.guidance_scale,
@@ -214,12 +215,14 @@ export class GenerationQueue {
             try {
                 const est = estimateGenerationCost({
                     provider: p.provider,
+                    modelObj: typeof p.modelPrice === 'number' ? { id: p.model, price: p.modelPrice } : null,
                     modelId: p.model,
                     mediaType: this.mediaType,
                     batchCount: 1,
                     inputImageCount: Array.isArray(p.images_list) ? p.images_list.length : (p.image_url ? 1 : 0),
                     resolution: p.resolution,
                     duration: p.duration,
+                    audioEnabled: Boolean(p.enable_audio ?? p.generate_audio),
                 });
                 if (est.totalCost > 0) recordEstimatedSpend(p.provider || 'muapi', est.totalCost);
                 if (typeof window !== 'undefined' && !this.executor) {
