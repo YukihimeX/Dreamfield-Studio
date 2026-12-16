@@ -1,5 +1,16 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.3
+
+### ✨ Viewer & Mobile Fixes
+- **Full Picasa Photo Viewer (Zoom + Bounded Drag-Pan)**: Upgraded `GalleryLightbox.js` with smooth mouse-wheel zoom toward the cursor, `+` / `−` / `Fit` zoom controls (`100%–600%`), double-click / double-tap zoom, two-finger mobile pinch-to-zoom, and smooth click-and-drag / touch-drag panning clamped cleanly within the app window bounds.
+- **Solid Opaque Mobile Settings Popup**: Fixed the transparent Settings quick-menu popup on mobile (caused by Tailwind v3 ignoring invalid `/98` opacity modifiers) by applying a solid `#0e0e16` background, high `z-index`, and a tap-outside dismiss backdrop — plus fixed `/98` opacity classes across `@ Elements` and mobile bottom-sheet pickers.
+- **Fixed Mobile Batch Auto-Redirect & Queue Loss**:
+  - Replaced raw cross-origin `<a download>` auto-download clicks in `autoSaveService.js` (which mobile browsers ignored `download` on, navigating the tab to the full image URL and wiping active queues) with safe same-origin `Blob` downloads that never navigate away from the app.
+  - Updated `GenerationQueue` to persist finished media to the Gallery **before** running background auto-save/cloud-sync, persist active/queued jobs in `localStorage` across mobile tab reloads (auto-resuming unstarted queued jobs and preserving interrupted jobs for 1-click Retry), and guard active batches with `beforeunload`.
+
+---
+
 ## v2.3.2
 
 ### 🛠 OAuth Sign-In & Mobile UI Fixes

@@ -21,11 +21,14 @@ export async function downloadImage(url, filename) {
     const anchor = document.createElement("a");
     anchor.href = blobUrl;
     anchor.download = getImageDownloadFilename(filename, blob.type);
+    anchor.rel = "noopener noreferrer";
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
-    URL.revokeObjectURL(blobUrl);
+    setTimeout(() => {
+      try { URL.revokeObjectURL(blobUrl); } catch { /* ignore */ }
+    }, 1500);
   } catch {
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 }

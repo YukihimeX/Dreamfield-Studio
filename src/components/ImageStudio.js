@@ -492,7 +492,7 @@ export function ImageStudio() {
     // Live `@` Autocomplete Dropdown for saved @ Elements / Soul IDs
     const atSuggestBox = document.createElement('div');
     atSuggestBox.id = 'df-at-suggest';
-    atSuggestBox.className = 'hidden absolute left-4 bottom-full mb-2 w-72 max-h-56 overflow-y-auto custom-scrollbar rounded-2xl bg-[#10101a]/98 border border-primary/40 shadow-4xl p-1.5 z-[95]';
+    atSuggestBox.className = 'hidden absolute left-4 bottom-full mb-2 w-72 max-h-56 overflow-y-auto custom-scrollbar rounded-2xl bg-[#10101a] border border-primary/40 shadow-4xl p-1.5 z-[95]';
     composerCard.appendChild(atSuggestBox);
 
     // Top Input Row
@@ -1393,7 +1393,7 @@ export function ImageStudio() {
             popover.style.width = '';
             popover.style.left = '';
             popover.style.bottom = '';
-            popover.className = 'fixed inset-x-0 bottom-0 z-[90] bg-[#101018]/98 backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-4xl p-4 pb-safe max-h-[82dvh] overflow-y-auto';
+            popover.className = 'fixed inset-x-0 bottom-0 z-[90] bg-[#101018] backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-4xl p-4 pb-safe max-h-[82dvh] overflow-y-auto';
             popoverBackdrop.classList.remove('hidden');
             return;
         }

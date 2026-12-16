@@ -54,6 +54,36 @@ async function saveToWebDirectory(url, filename) {
     return `${webDirectoryHandle.name}/${filename}`;
 }
 
+async function triggerSafeBlobDownload(url, filename) {
+    if (typeof document === 'undefined' || typeof fetch !== 'function' || typeof URL?.createObjectURL !== 'function') {
+        return false;
+    }
+    try {
+        const resp = await fetch(url, { mode: 'cors' });
+        if (!resp.ok) return false;
+        const blob = await resp.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = filename;
+        a.rel = 'noopener noreferrer';
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => {
+            try { URL.revokeObjectURL(blobUrl); } catch (_) { /* ignore */ }
+        }, 1500);
+        return true;
+    } catch (err) {
+        // NEVER fall back to clicking a cross-origin URL in the current tab:
+        // mobile browsers ignore `download` on cross-origin links and navigate
+        // away from the app, destroying the active generation queue!
+        console.warn('[AutoSave] Skipped web auto-download (CORS prevented blob fetch; media is safely saved in Gallery):', err?.message || err);
+        return false;
+    }
+}
+
 export async function autoSaveAndSync({ url, mediaType = 'image', metadata = {} }) {
     const result = {
         localPath: '',
@@ -97,14 +127,9 @@ export async function autoSaveAndSync({ url, mediaType = 'image', metadata = {} 
             result.saveError = err.message;
         }
     } else if (getWebAutoDownload()) {
-        try {
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `dreamfield-${metadata.id || Date.now()}.${mediaType === 'video' ? 'mp4' : 'png'}`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-        } catch (_) { /* ignore */ }
+        const ext = mediaType === 'video' ? 'mp4' : 'png';
+        const filename = `dreamfield-${metadata.id || Date.now()}.${ext}`;
+        await triggerSafeBlobDownload(url, filename);
     }
 
     // ── Cloud Storage Auto-Sync (Electron OR Mobile Browser!) ─────────────────

@@ -717,7 +717,7 @@ export function VideoStudio() {
             popover.style.width = '';
             popover.style.left = '';
             popover.style.bottom = '';
-            popover.className = 'fixed inset-x-0 bottom-0 z-[90] bg-[#101018]/98 backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-4xl p-4 pb-safe max-h-[65dvh] overflow-y-auto';
+            popover.className = 'fixed inset-x-0 bottom-0 z-[90] bg-[#101018] backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-4xl p-4 pb-safe max-h-[65dvh] overflow-y-auto';
             popoverBackdrop.classList.remove('hidden');
         } else {
             popoverBackdrop.classList.add('hidden');
@@ -778,7 +778,7 @@ export function VideoStudio() {
             popover.style.width = '';
             popover.style.left = '';
             popover.style.bottom = '';
-            popover.className = 'fixed inset-x-0 bottom-0 z-[90] bg-[#101018]/98 backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-4xl p-4 pb-safe max-h-[82dvh] overflow-y-auto';
+            popover.className = 'fixed inset-x-0 bottom-0 z-[90] bg-[#101018] backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-4xl p-4 pb-safe max-h-[82dvh] overflow-y-auto';
             popoverBackdrop.classList.remove('hidden');
         } else {
             popoverBackdrop.classList.add('hidden');
