@@ -459,7 +459,7 @@ export function ImageStudio() {
     // Live `@` Autocomplete Dropdown for saved @ Elements / Soul IDs
     const atSuggestBox = document.createElement('div');
     atSuggestBox.id = 'df-at-suggest';
-    atSuggestBox.className = 'hidden absolute left-4 bottom-full mb-2 w-72 max-h-56 overflow-y-auto custom-scrollbar rounded-2xl bg-[#10101a]/98 border border-primary/40 shadow-4xl p-1.5 z-[95]';
+    atSuggestBox.className = 'hidden absolute left-4 bottom-full mb-2 w-72 max-h-56 overflow-y-auto custom-scrollbar rounded-2xl bg-[#10101a] border border-primary/40 shadow-4xl p-1.5 z-[95]';
     composerCard.appendChild(atSuggestBox);
 
     // Top Input Row

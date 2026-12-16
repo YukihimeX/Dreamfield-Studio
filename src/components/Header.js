@@ -232,7 +232,7 @@ export function Header(navigate) {
     balanceMenu.addEventListener('click', (e) => e.stopPropagation());
     window.addEventListener('click', () => {
         balanceMenu.classList.add('hidden');
-        mobileSettingsMenu.classList.add('hidden');
+        closeMobileSettingsMenu();
     });
     window.addEventListener('dreamfield:balances-updated', (e) => {
         if (e.detail) latestSnapshot = e.detail;
@@ -272,55 +272,69 @@ export function Header(navigate) {
         rightPart.appendChild(folderBtn);
     }
 
-    // Compact Mobile Settings Popover (keeps top bar clean on narrow portrait phones)
+    // Compact Mobile Settings Popover (100% solid opaque so underlying gallery text never bleeds through)
+    const mobileSettingsBackdrop = document.createElement('div');
+    mobileSettingsBackdrop.id = 'header-mobile-settings-backdrop';
+    mobileSettingsBackdrop.className = 'hidden md:hidden fixed inset-0 bg-black/55 z-[190]';
+
     const mobileSettingsMenu = document.createElement('div');
     mobileSettingsMenu.id = 'header-mobile-settings-menu';
-    mobileSettingsMenu.className = 'hidden md:hidden absolute right-0 top-full mt-2 w-60 rounded-2xl bg-[#0e0e16]/98 backdrop-blur-2xl border border-white/15 shadow-4xl p-2.5 z-[115] text-xs text-white flex flex-col gap-1.5';
+    mobileSettingsMenu.className = 'hidden md:hidden absolute right-0 top-full mt-2 w-60 rounded-2xl bg-[#0e0e16] border border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.92)] p-2.5 z-[200] text-xs text-white flex flex-col gap-1.5';
+    mobileSettingsMenu.style.backgroundColor = '#0e0e16';
     mobileSettingsMenu.addEventListener('click', (e) => e.stopPropagation());
+
+    const closeMobileSettingsMenu = () => {
+        mobileSettingsMenu.classList.add('hidden');
+        mobileSettingsBackdrop.classList.add('hidden');
+    };
+    mobileSettingsBackdrop.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeMobileSettingsMenu();
+    });
 
     const renderMobileSettingsMenu = () => {
         const session = getAccountSession();
         const curLang = getLang();
         const balText = getCompactBalanceLabel();
         mobileSettingsMenu.innerHTML = `
-            <button type="button" data-mact="settings" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/15 font-bold text-white text-left">
+            <button type="button" data-mact="settings" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#191926] hover:bg-[#242436] font-bold text-white text-left">
                 <span>⚙ ${t('nav.settings')}</span>
-                <span class="text-[10px] text-white/40">API / Cloud</span>
+                <span class="text-[10px] text-white/50">API / Cloud</span>
             </button>
-            <button type="button" data-mact="account" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/10 font-bold text-white text-left">
+            <button type="button" data-mact="account" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#151522] hover:bg-[#202032] font-bold text-white text-left">
                 <span class="truncate">👤 ${session ? String(session.name || session.email || 'Account').replace(/</g, '&lt;') : 'Sign In & Sync'}</span>
                 <span class="text-[10px] ${session ? 'text-emerald-400' : 'text-primary'}">${session ? '●' : 'OAuth'}</span>
             </button>
-            <button type="button" data-mact="funds" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-400/20 font-bold text-emerald-300 text-left">
+            <button type="button" data-mact="funds" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#0e2622] hover:bg-[#13352f] border border-emerald-400/25 font-bold text-emerald-300 text-left">
                 <span>💰 API Funds</span>
                 <span class="font-mono">${balText}</span>
             </button>
-            <button type="button" data-mact="lang" class="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.03] hover:bg-white/10 font-bold text-white/75 text-left">
+            <button type="button" data-mact="lang" class="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[#151522] hover:bg-[#202032] font-bold text-white/80 text-left">
                 <span>🌐 Language</span>
                 <span class="text-white">${curLang === 'zh-CN' ? 'Switch to EN' : '切换中文'}</span>
             </button>
         `;
         mobileSettingsMenu.querySelector('[data-mact="settings"]').onclick = () => {
-            mobileSettingsMenu.classList.add('hidden');
+            closeMobileSettingsMenu();
             document.body.appendChild(SettingsModal());
         };
         mobileSettingsMenu.querySelector('[data-mact="account"]').onclick = () => {
-            mobileSettingsMenu.classList.add('hidden');
+            closeMobileSettingsMenu();
             openAccountModal(() => renderAccountBtn());
         };
         mobileSettingsMenu.querySelector('[data-mact="funds"]').onclick = () => {
-            mobileSettingsMenu.classList.add('hidden');
+            closeMobileSettingsMenu();
             document.body.appendChild(SettingsModal(null, 'api'));
         };
         mobileSettingsMenu.querySelector('[data-mact="lang"]').onclick = () => {
-            mobileSettingsMenu.classList.add('hidden');
+            closeMobileSettingsMenu();
             setLang(curLang === 'zh-CN' ? 'en' : 'zh-CN');
         };
     };
 
     const settingsBtn = document.createElement('button');
     settingsBtn.type = 'button';
-    settingsBtn.className = 'flex items-center justify-center gap-2 px-2 md:px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[12px] font-bold text-white/85 hover:text-white hover:bg-white/10 hover:border-white/20 transition-colors shrink-0';
+    settingsBtn.className = 'flex items-center justify-center gap-2 px-2 md:px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[12px] font-bold text-white/85 hover:text-white hover:bg-white/10 hover:border-white/20 transition-colors shrink-0 relative z-[201]';
     settingsBtn.title = t('web.settingsTitle');
     settingsBtn.innerHTML = `
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -333,8 +347,13 @@ export function Header(navigate) {
         e.stopPropagation();
         if (window.innerWidth < 768) {
             const willOpen = mobileSettingsMenu.classList.contains('hidden');
-            mobileSettingsMenu.classList.toggle('hidden');
-            if (willOpen) renderMobileSettingsMenu();
+            if (willOpen) {
+                renderMobileSettingsMenu();
+                mobileSettingsMenu.classList.remove('hidden');
+                mobileSettingsBackdrop.classList.remove('hidden');
+            } else {
+                closeMobileSettingsMenu();
+            }
             return;
         }
         document.body.appendChild(SettingsModal());
@@ -375,6 +394,7 @@ export function Header(navigate) {
     rightPart.appendChild(langBtn);
     rightPart.appendChild(accountBtn);
     rightPart.appendChild(settingsBtn);
+    rightPart.appendChild(mobileSettingsBackdrop);
     rightPart.appendChild(mobileSettingsMenu);
 
     navBar.appendChild(leftPart);

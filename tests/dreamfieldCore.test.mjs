@@ -412,4 +412,17 @@ test('accountAuth resolveSupabaseOAuthProvider prefers x, falls back to twitter,
     );
 });
 
+test('GalleryLightbox clampPicasaPan keeps zoomed photo draggable strictly inside window bounds', async () => {
+    const { clampPicasaPan } = await import('../src/components/GalleryLightbox.js');
+
+    // At 1x fit, pan always locks to center (0, 0)
+    assert.deepEqual(clampPicasaPan({ tx: 120, ty: -90, scale: 1, imgWidth: 800, imgHeight: 600, stageWidth: 1000, stageHeight: 800 }), { tx: 0, ty: 0 });
+
+    // At 2x zoom on 800x600 image inside 1000x800 stage:
+    // scaled = 1600x1200 -> maxX = (1600-1000)/2 = 300, maxY = (1200-800)/2 = 200
+    assert.deepEqual(clampPicasaPan({ tx: 500, ty: -400, scale: 2, imgWidth: 800, imgHeight: 600, stageWidth: 1000, stageHeight: 800 }), { tx: 300, ty: -200 });
+    assert.deepEqual(clampPicasaPan({ tx: 150, ty: -75, scale: 2, imgWidth: 800, imgHeight: 600, stageWidth: 1000, stageHeight: 800 }), { tx: 150, ty: -75 });
+});
+
+
 

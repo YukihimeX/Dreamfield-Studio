@@ -1,14 +1,17 @@
 import { generateImageUnified, generateVideoUnified } from './providers/index.js';
 import { getQueueConcurrency } from './providers/providerStore.js';
-import { saveGalleryItem } from './galleryStore.js';
+import { saveGalleryItem, updateGalleryItem } from './galleryStore.js';
 import { autoSaveAndSync } from './autoSaveService.js';
 import { localAI } from './localInferenceClient.js';
 import { estimateGenerationCost, recordEstimatedSpend, fetchAllConfiguredBalances } from './balanceAndCost.js';
+
+const PERSISTED_QUEUE_PREFIX = 'dreamfield_pending_queue_v1_';
 
 /**
  * Concurrent Generation Queue & Batch Manager.
  * Allows users to fire off batches and multiple independent generations without ever
  * locking the prompt composer. Tracks per-job status, progress, elapsed time, cancel, and retry.
+ * Persists unstarted/interrupted batch jobs across reloads so mobile users never lose a queue.
  */
 export class GenerationQueue {
     constructor(mediaType = 'image', { executor = null, onItemSaved = null } = {}) {
@@ -17,6 +20,75 @@ export class GenerationQueue {
         this.listeners = new Set();
         this.executor = executor;
         this.onItemSaved = onItemSaved;
+        this._storageKey = `${PERSISTED_QUEUE_PREFIX}${mediaType}`;
+
+        if (!executor && typeof window !== 'undefined') {
+            this._restorePersistedJobs();
+            window.addEventListener('beforeunload', (e) => {
+                const hasActive = this.jobs.some((j) => j.status === 'running' || j.status === 'queued');
+                if (hasActive) {
+                    this._persistJobs();
+                    e.preventDefault();
+                    e.returnValue = '';
+                }
+            });
+        }
+    }
+
+    _persistJobs() {
+        if (this.executor || typeof localStorage === 'undefined') return;
+        try {
+            const serializable = this.jobs
+                .filter((j) => j.status === 'queued' || j.status === 'running')
+                .map((j) => ({
+                    id: j.id,
+                    mediaType: j.mediaType,
+                    status: j.status,
+                    createdAt: j.createdAt,
+                    batchIndex: j.batchIndex,
+                    batchTotal: j.batchTotal,
+                    params: j.params,
+                }));
+            if (serializable.length > 0) {
+                localStorage.setItem(this._storageKey, JSON.stringify(serializable));
+            } else {
+                localStorage.removeItem(this._storageKey);
+            }
+        } catch (_) { /* ignore quota errors */ }
+    }
+
+    _restorePersistedJobs() {
+        if (typeof localStorage === 'undefined') return;
+        try {
+            const raw = localStorage.getItem(this._storageKey);
+            if (!raw) return;
+            const saved = JSON.parse(raw);
+            if (!Array.isArray(saved) || !saved.length) return;
+            let hasQueued = false;
+            for (const entry of saved) {
+                if (!entry?.params) continue;
+                const wasQueued = entry.status === 'queued';
+                if (wasQueued) hasQueued = true;
+                this.jobs.push({
+                    id: entry.id || `job_restored_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                    mediaType: this.mediaType,
+                    status: wasQueued ? 'queued' : 'failed',
+                    statusMessage: wasQueued ? 'Resuming queued job...' : 'Interrupted by reload',
+                    progress: 0,
+                    error: wasQueued ? '' : 'Tab reloaded while generating — check provider history or click Retry.',
+                    createdAt: entry.createdAt || Date.now(),
+                    startedAt: 0,
+                    finishedAt: wasQueued ? 0 : Date.now(),
+                    batchIndex: entry.batchIndex || 1,
+                    batchTotal: entry.batchTotal || 1,
+                    controller: new AbortController(),
+                    params: entry.params,
+                });
+            }
+            if (hasQueued) {
+                setTimeout(() => this.pump(), 600);
+            }
+        } catch (_) { /* ignore */ }
     }
 
     subscribe(listener) {
@@ -25,6 +97,7 @@ export class GenerationQueue {
     }
 
     emit() {
+        this._persistJobs();
         const snapshot = this.getJobs();
         this.listeners.forEach((fn) => {
             try { fn(snapshot); } catch (e) { console.error('[GenerationQueue] Listener error:', e); }
@@ -187,20 +260,36 @@ export class GenerationQueue {
                     durationMs: Date.now() - job.startedAt,
                 };
 
-                const savedInfo = await autoSaveAndSync({
-                    url: outUrl,
-                    mediaType: this.mediaType,
-                    metadata,
+                // Persist to Gallery FIRST so finished outputs are never lost even if auto-save/cloud-sync fails
+                let stored = await saveGalleryItem({
+                    ...metadata,
+                    localPath: '',
+                    fileUrl: '',
+                    mirroredPath: '',
+                    cloudUrl: '',
+                    cloudProvider: '',
                 });
 
-                const stored = await saveGalleryItem({
-                    ...metadata,
-                    localPath: savedInfo.localPath,
-                    fileUrl: savedInfo.fileUrl,
-                    mirroredPath: savedInfo.mirroredPath,
-                    cloudUrl: savedInfo.cloudUrl,
-                    cloudProvider: savedInfo.cloudProvider,
-                });
+                try {
+                    const savedInfo = await autoSaveAndSync({
+                        url: outUrl,
+                        mediaType: this.mediaType,
+                        metadata,
+                    });
+                    if (savedInfo.localPath || savedInfo.fileUrl || savedInfo.mirroredPath || savedInfo.cloudUrl) {
+                        const patch = {
+                            localPath: savedInfo.localPath,
+                            fileUrl: savedInfo.fileUrl,
+                            mirroredPath: savedInfo.mirroredPath,
+                            cloudUrl: savedInfo.cloudUrl,
+                            cloudProvider: savedInfo.cloudProvider,
+                        };
+                        stored = (await updateGalleryItem(stored.id, patch)) || { ...stored, ...patch };
+                    }
+                } catch (syncErr) {
+                    console.warn('[GenerationQueue] Background autoSaveAndSync error:', syncErr?.message || syncErr);
+                }
+
                 savedItems.push(stored);
             }
 

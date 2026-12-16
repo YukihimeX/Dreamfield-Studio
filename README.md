@@ -4,9 +4,14 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.2`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.3`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.3`
+- **Full Picasa Photo Viewer**: Smooth mouse-wheel / pinch-to-zoom (`100%–600%`), `+`/`−`/`Fit` controls, double-click zoom, and click/touch drag-to-pan bounded strictly inside the app window.
+- **Solid Opaque Mobile Settings Menu**: Replaced invalid `/98` opacity classes with solid `#0e0e16` surfaces + dismiss backdrop so popups never overlap transparently with gallery text.
+- **Zero-Redirect Mobile Batch Protection**: Fixed cross-origin web auto-download redirecting mobile tabs to full image URLs, reordered Gallery persistence ahead of auto-save/cloud-sync, and added `localStorage` queue persistence so batches survive reloads.
 
 ### ✨ Highlights in `v2.3.2`
 - **Supabase X (Twitter) OAuth 2.0 Fix & Provider Pre-Check**: Uses Supabase's modern `x` provider (with automatic fallback to legacy `twitter`), labels the field **Supabase Publishable / Anon Key** (`sb_publishable_...` or `eyJ...`), and pre-checks `/auth/v1/settings` to display an in-app setup guide with exact Callback & Redirect URLs instead of a raw JSON error page.
@@ -71,8 +76,8 @@ Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **
 ### Option A: Automatic PC + Mobile GitHub Actions Release (Recommended)
 Push any `v*` tag to trigger [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds and publishes all individual OS & Mobile files straight to your GitHub Releases page automatically:
 ```bash
-git tag v2.3.2
-git push origin v2.3.2
+git tag v2.3.3
+git push origin v2.3.3
 ```
 Or trigger manually via **GitHub → Actions → Build & Release All Platforms (PC + Mobile) → Run workflow**.
 
