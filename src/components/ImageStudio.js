@@ -12,7 +12,9 @@ import {
     getDefaultSafetyChecker,
 } from '../lib/providers/providerStore.js';
 import {
+    GALLERY_PAGE_SIZE,
     listGalleryItems,
+    listGalleryPage,
     updateGalleryItem,
     deleteGalleryItem,
     mergeGalleryItems,
@@ -23,6 +25,15 @@ import {
 import { imageQueue } from '../lib/generationQueue.js';
 import { isElectronStorageAvailable, syncGalleryWithCloud } from '../lib/autoSaveService.js';
 import { ENHANCE_TAGS, QUICK_PROMPTS } from '../lib/promptUtils.js';
+import {
+    PRO_CAMERAS,
+    PRO_LENSES,
+    PRO_APERTURES,
+    QUICK_CAMERA_KITS,
+    buildCameraPromptSuffix,
+    appendCameraToPrompt,
+    getCameraShortSummary,
+} from '../lib/cameraPresets.js';
 import { downloadImage } from '../../packages/studio/src/utils/downloadImage.js';
 import { generateThumbnail } from '../lib/uploadHistory.js';
 import { SettingsModal } from './SettingsModal.js';
@@ -89,7 +100,13 @@ export function ImageStudio() {
         composerCollapsed: false,
         showAdvanced: false,
         showTools: false,
+        showCamera: false,
         showCompare: false,
+        // Optional Pro / Smartphone Camera, Lens & Aperture prompt injection
+        cameraEnabled: Boolean(saved.cameraEnabled),
+        cameraId: saved.cameraId || '',
+        lensId: saved.lensId || '',
+        apertureId: saved.apertureId || '',
         compareModels: [],
         compareVariantsText: '',
         compareLockSeed: true,
@@ -108,6 +125,10 @@ export function ImageStudio() {
     };
 
     let galleryItems = [];
+    let galleryTotal = 0;
+    let galleryHasMore = false;
+    let galleryLoadingMore = false;
+    let galleryLoadToken = 0;
     let queueJobs = imageQueue.getJobs();
     let activePopover = null; // 'model' | 'ar' | 'quality' | null
 
@@ -136,6 +157,10 @@ export function ImageStudio() {
                 referenceImages: state.referenceImages,
                 useReferences: state.useReferences,
                 autoMergeRefs: state.autoMergeRefs,
+                cameraEnabled: state.cameraEnabled,
+                cameraId: state.cameraId,
+                lensId: state.lensId,
+                apertureId: state.apertureId,
             });
         }, 200);
     };
@@ -284,6 +309,15 @@ export function ImageStudio() {
     galleryGrid.id = 'dreamfield-gallery-grid';
     galleryScroll.appendChild(galleryGrid);
 
+    const loadMoreWrap = document.createElement('div');
+    loadMoreWrap.id = 'gal-load-more-wrap';
+    loadMoreWrap.className = 'hidden w-full py-6 flex flex-col items-center justify-center gap-2 text-xs text-white/50';
+    loadMoreWrap.innerHTML = `
+        <button id="gal-load-more-btn" type="button" class="px-5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-white/85 font-bold transition-all"></button>
+        <div id="gal-load-more-sentinel" class="w-full h-2"></div>
+    `;
+    galleryScroll.appendChild(loadMoreWrap);
+
     const emptyState = document.createElement('div');
     emptyState.className = 'w-full max-w-3xl mx-auto py-12 md:py-20 flex flex-col items-center text-center gap-5';
     emptyState.innerHTML = `
@@ -425,6 +459,76 @@ export function ImageStudio() {
         </div>
     `;
     composerDock.appendChild(toolsDrawer);
+
+    // Collapsible Camera / Lens / Aperture Prompt Drawer (Pro Magazine + Latest Smartphones)
+    const cameraDrawer = document.createElement('div');
+    cameraDrawer.id = 'camera-preset-drawer';
+    cameraDrawer.className = 'hidden w-full max-w-5xl mx-auto mb-2.5 bg-[#101018] border border-white/15 rounded-2xl p-4 shadow-4xl max-h-[50vh] overflow-y-auto custom-scrollbar text-xs';
+    cameraDrawer.style.backgroundColor = '#101018';
+    const editorialCams = PRO_CAMERAS.filter((c) => c.group === 'editorial');
+    const smartphoneCams = PRO_CAMERAS.filter((c) => c.group === 'smartphone');
+    const proLenses = PRO_LENSES.filter((l) => l.group === 'pro');
+    const smartphoneLenses = PRO_LENSES.filter((l) => l.group === 'smartphone');
+    cameraDrawer.innerHTML = `
+        <div class="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-white/10">
+            <div class="flex items-center gap-2.5 flex-wrap">
+                <span class="text-xs font-black uppercase tracking-wider text-white">📷 Camera, Lens &amp; Aperture</span>
+                <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/15 cursor-pointer select-none">
+                    <input id="cam-enabled-check" type="checkbox" class="w-3.5 h-3.5 accent-primary cursor-pointer">
+                    <span class="text-[11px] font-bold text-white/90">Include in Prompt</span>
+                </label>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <button id="cam-reset-btn" type="button" class="text-white/55 hover:text-white text-[11px] font-bold px-2 py-0.5 rounded-lg hover:bg-white/10">Reset</button>
+                <button id="cam-close-btn" type="button" class="text-white/45 hover:text-white text-xs font-bold px-2 py-0.5 rounded-lg hover:bg-white/10">✕ Close</button>
+            </div>
+        </div>
+        <div class="flex flex-col gap-3">
+            <div class="flex flex-col gap-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-white/45">1-Click Magazine &amp; Smartphone Kits</span>
+                <div id="cam-kits" class="flex flex-wrap gap-1.5">
+                    ${QUICK_CAMERA_KITS.map((k) => `<button type="button" data-kit="${escapeHtml(k.id)}" class="cam-kit-btn px-2.5 py-1.5 rounded-lg bg-[#191926] hover:bg-[#232336] border border-white/10 text-[11px] font-bold text-white/85 hover:text-primary transition-all">${escapeHtml(k.label)}</button>`).join('')}
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="flex flex-col gap-1">
+                    <label class="text-[10px] font-bold uppercase tracking-wider text-white/45">Camera Body</label>
+                    <select id="cam-body-select" class="bg-[#181824] border border-white/15 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-primary/60">
+                        <option value="">None (Auto)</option>
+                        <optgroup label="📸 Magazine &amp; Portrait Cameras">
+                            ${editorialCams.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('')}
+                        </optgroup>
+                        <optgroup label="📱 Latest Smartphone Cameras (Selfie / Candid)">
+                            ${smartphoneCams.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('')}
+                        </optgroup>
+                    </select>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label class="text-[10px] font-bold uppercase tracking-wider text-white/45">Lens</label>
+                    <select id="cam-lens-select" class="bg-[#181824] border border-white/15 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-primary/60">
+                        <option value="">None (Auto)</option>
+                        <optgroup label="🔭 Pro Portrait &amp; Editorial Lenses">
+                            ${proLenses.map((l) => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.label)}</option>`).join('')}
+                        </optgroup>
+                        <optgroup label="📱 Smartphone Lenses">
+                            ${smartphoneLenses.map((l) => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.label)}</option>`).join('')}
+                        </optgroup>
+                    </select>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label class="text-[10px] font-bold uppercase tracking-wider text-white/45">Aperture (Depth of Field)</label>
+                    <select id="cam-aperture-select" class="bg-[#181824] border border-white/15 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-primary/60">
+                        ${PRO_APERTURES.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.label)}</option>`).join('')}
+                    </select>
+                </div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-black/50 border border-white/10 flex flex-col gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-white/40">Prompt Suffix Preview (Appended Automatically on Generate)</span>
+                <div id="cam-prompt-preview" class="text-[11px] font-mono text-white/70 leading-relaxed break-words">Off — enable "Include in Prompt" and choose a camera, lens, or aperture.</div>
+            </div>
+        </div>
+    `;
+    composerDock.appendChild(cameraDrawer);
 
     // Collapsible A-B Model Compare & Prompt Matrix Drawer
     const compareDrawer = document.createElement('div');
@@ -634,7 +738,19 @@ export function ImageStudio() {
     advBtn.textContent = '⚙ Advanced';
     advBtn.onclick = () => {
         state.showAdvanced = !state.showAdvanced;
-        if (state.showAdvanced) { state.showTools = false; state.showCompare = false; }
+        if (state.showAdvanced) { state.showTools = false; state.showCamera = false; state.showCompare = false; }
+        syncComposerUI();
+    };
+
+    const cameraBtn = document.createElement('button');
+    cameraBtn.id = 'df-camera-btn';
+    cameraBtn.type = 'button';
+    cameraBtn.className = 'px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white/75 hover:text-white transition-all flex items-center gap-1';
+    cameraBtn.title = 'Add pro magazine or latest smartphone camera, lens & aperture to your prompt';
+    cameraBtn.innerHTML = `<span>📷 Camera</span><span id="df-camera-dot" class="hidden w-1.5 h-1.5 rounded-full bg-primary"></span>`;
+    cameraBtn.onclick = () => {
+        state.showCamera = !state.showCamera;
+        if (state.showCamera) { state.showAdvanced = false; state.showTools = false; state.showCompare = false; }
         syncComposerUI();
     };
 
@@ -644,7 +760,7 @@ export function ImageStudio() {
     toolsBtn.textContent = '✨ Tools';
     toolsBtn.onclick = () => {
         state.showTools = !state.showTools;
-        if (state.showTools) { state.showAdvanced = false; state.showCompare = false; }
+        if (state.showTools) { state.showAdvanced = false; state.showCamera = false; state.showCompare = false; }
         syncComposerUI();
     };
 
@@ -659,6 +775,7 @@ export function ImageStudio() {
         if (state.showCompare) {
             state.showAdvanced = false;
             state.showTools = false;
+            state.showCamera = false;
             if (state.compareModels.length === 0) {
                 const cur = getSelectedModelObj();
                 if (cur) state.compareModels.push(cur);
@@ -671,6 +788,7 @@ export function ImageStudio() {
     leftControls.appendChild(arBtn);
     leftControls.appendChild(qualityBtn);
     leftControls.appendChild(batchGroup);
+    leftControls.appendChild(cameraBtn);
     leftControls.appendChild(advBtn);
     leftControls.appendChild(toolsBtn);
     leftControls.appendChild(compareBtn);
@@ -1206,14 +1324,66 @@ export function ImageStudio() {
         // Drawers
         advancedDrawer.classList.toggle('hidden', !state.showAdvanced);
         toolsDrawer.classList.toggle('hidden', !state.showTools);
+        cameraDrawer.classList.toggle('hidden', !state.showCamera);
         compareDrawer.classList.toggle('hidden', !state.showCompare);
         advBtn.classList.toggle('border-primary/50', state.showAdvanced);
         advBtn.classList.toggle('text-primary', state.showAdvanced);
         toolsBtn.classList.toggle('border-primary/50', state.showTools);
         toolsBtn.classList.toggle('text-primary', state.showTools);
+        const camSettings = {
+            enabled: state.cameraEnabled,
+            cameraId: state.cameraId,
+            lensId: state.lensId,
+            apertureId: state.apertureId,
+        };
+        const camSuffix = buildCameraPromptSuffix(camSettings);
+        const camActive = Boolean(camSuffix);
+        cameraBtn.classList.toggle('border-primary/50', state.showCamera || camActive);
+        cameraBtn.classList.toggle('text-primary', state.showCamera || camActive);
+        const camDot = cameraBtn.querySelector('#df-camera-dot');
+        if (camDot) camDot.classList.toggle('hidden', !camActive);
+        const camShort = getCameraShortSummary(camSettings);
+        cameraBtn.title = camActive
+            ? `Active in prompt: ${camSuffix}`
+            : 'Add pro magazine or latest smartphone camera, lens & aperture to your prompt';
+        const camLabelSpan = cameraBtn.querySelector('span');
+        if (camLabelSpan) camLabelSpan.textContent = camShort ? `📷 ${camShort}` : '📷 Camera';
         compareBtn.classList.toggle('border-primary/50', state.showCompare);
         compareBtn.classList.toggle('text-primary', state.showCompare);
         if (state.showCompare) renderCompareDrawer();
+
+        // Sync Camera Drawer inputs & preview
+        const camCheckEl = cameraDrawer.querySelector('#cam-enabled-check');
+        if (camCheckEl) camCheckEl.checked = Boolean(state.cameraEnabled);
+        const camBodyEl = cameraDrawer.querySelector('#cam-body-select');
+        if (camBodyEl) camBodyEl.value = state.cameraId || '';
+        const camLensEl = cameraDrawer.querySelector('#cam-lens-select');
+        if (camLensEl) camLensEl.value = state.lensId || '';
+        const camApEl = cameraDrawer.querySelector('#cam-aperture-select');
+        if (camApEl) camApEl.value = state.apertureId || '';
+        const camPreviewEl = cameraDrawer.querySelector('#cam-prompt-preview');
+        if (camPreviewEl) {
+            camPreviewEl.textContent = camSuffix
+                ? `, ${camSuffix}`
+                : (state.cameraEnabled
+                    ? 'Select a camera body, lens, or aperture above to append to your prompt.'
+                    : 'Off — enable "Include in Prompt" and choose a camera, lens, or aperture.');
+            camPreviewEl.className = `text-[11px] font-mono leading-relaxed break-words ${camSuffix ? 'text-cyan-300' : 'text-white/50'}`;
+        }
+        cameraDrawer.querySelectorAll('.cam-kit-btn').forEach((btn) => {
+            const kit = QUICK_CAMERA_KITS.find((k) => k.id === btn.dataset.kit);
+            const activeKit = Boolean(
+                kit && state.cameraEnabled &&
+                state.cameraId === kit.cameraId &&
+                state.lensId === kit.lensId &&
+                state.apertureId === kit.apertureId
+            );
+            btn.className = `cam-kit-btn px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-all ${
+                activeKit
+                    ? 'bg-primary/20 border-primary/50 text-primary'
+                    : 'bg-[#191926] hover:bg-[#232336] border-white/10 text-white/85 hover:text-primary'
+            }`;
+        });
 
         // Sync Advanced inputs
         const negEl = advancedDrawer.querySelector('#adv-neg-prompt');
@@ -1337,6 +1507,52 @@ export function ImageStudio() {
             state.prompt = state.prompt.trim() ? `${state.prompt.trim()}, ${tag}` : tag;
             textarea.value = state.prompt;
             autoResizeTextarea();
+            schedulePersist();
+        };
+    });
+
+    // Bind Camera / Lens / Aperture Drawer controls
+    cameraDrawer.querySelector('#cam-close-btn').onclick = () => { state.showCamera = false; syncComposerUI(); };
+    cameraDrawer.querySelector('#cam-reset-btn').onclick = () => {
+        state.cameraEnabled = false;
+        state.cameraId = '';
+        state.lensId = '';
+        state.apertureId = '';
+        syncComposerUI();
+        schedulePersist();
+    };
+    cameraDrawer.querySelector('#cam-enabled-check').onchange = (e) => {
+        state.cameraEnabled = e.target.checked;
+        syncComposerUI();
+        schedulePersist();
+    };
+    cameraDrawer.querySelector('#cam-body-select').onchange = (e) => {
+        state.cameraId = e.target.value;
+        if (state.cameraId) state.cameraEnabled = true;
+        syncComposerUI();
+        schedulePersist();
+    };
+    cameraDrawer.querySelector('#cam-lens-select').onchange = (e) => {
+        state.lensId = e.target.value;
+        if (state.lensId) state.cameraEnabled = true;
+        syncComposerUI();
+        schedulePersist();
+    };
+    cameraDrawer.querySelector('#cam-aperture-select').onchange = (e) => {
+        state.apertureId = e.target.value;
+        if (state.apertureId) state.cameraEnabled = true;
+        syncComposerUI();
+        schedulePersist();
+    };
+    cameraDrawer.querySelectorAll('.cam-kit-btn').forEach((btn) => {
+        btn.onclick = () => {
+            const kit = QUICK_CAMERA_KITS.find((k) => k.id === btn.dataset.kit);
+            if (!kit) return;
+            state.cameraEnabled = true;
+            state.cameraId = kit.cameraId;
+            state.lensId = kit.lensId;
+            state.apertureId = kit.apertureId;
+            syncComposerUI();
             schedulePersist();
         };
     });
@@ -1728,8 +1944,17 @@ export function ImageStudio() {
         const effectiveLoraWeight = state.lora ? state.loraWeight : (elResolved.loraWeight ?? state.loraWeight);
         const effectiveMode = finalRefs.length > 0 && (mode === 'i2i' || modelObj?.supportsBoth) ? 'i2i' : mode;
 
+        const effectiveCamera = overrideParams?.cameraSettings ?? {
+            enabled: Boolean(state.cameraEnabled),
+            cameraId: state.cameraId || '',
+            lensId: state.lensId || '',
+            apertureId: state.apertureId || '',
+        };
+        const hasCameraSelection = Boolean(buildCameraPromptSuffix(effectiveCamera));
+
         for (const expanded of promptTemplates) {
-            const finalPrompt = buildStyledPrompt(expanded, style);
+            const styledPrompt = buildStyledPrompt(expanded, style);
+            const finalPrompt = appendCameraToPrompt(styledPrompt, effectiveCamera);
             imageQueue.enqueueBatch({
                 provider,
                 providerName: providerMeta.name,
@@ -1744,6 +1969,7 @@ export function ImageStudio() {
                 steps: overrideParams?.steps ?? state.steps,
                 guidance_scale: overrideParams?.guidanceScale ?? state.guidanceScale,
                 style,
+                cameraSettings: hasCameraSelection ? effectiveCamera : null,
                 width: state.customWidth || undefined,
                 height: state.customHeight || undefined,
                 reference_strength: state.referenceStrength,
@@ -1776,6 +2002,12 @@ export function ImageStudio() {
             if (Number.isFinite(item.steps)) state.steps = item.steps;
             if (Number.isFinite(item.guidanceScale)) state.guidanceScale = item.guidanceScale;
             if (item.style) state.style = item.style;
+            if (item.cameraSettings && typeof item.cameraSettings === 'object') {
+                state.cameraEnabled = Boolean(item.cameraSettings.enabled);
+                state.cameraId = item.cameraSettings.cameraId || '';
+                state.lensId = item.cameraSettings.lensId || '';
+                state.apertureId = item.cameraSettings.apertureId || '';
+            }
             if (item.lora !== undefined) state.lora = item.lora;
             if (Array.isArray(item.referenceImages) && item.referenceImages.length > 0) {
                 state.referenceImages = item.referenceImages.map((r) => ({
@@ -1842,13 +2074,150 @@ export function ImageStudio() {
         return 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5';
     }
 
+    function updateLoadMoreFooter() {
+        const btn = loadMoreWrap.querySelector('#gal-load-more-btn');
+        const remaining = Math.max(0, galleryTotal - galleryItems.length);
+        if (!galleryHasMore && remaining <= 0) {
+            loadMoreWrap.classList.add('hidden');
+            return;
+        }
+        loadMoreWrap.classList.remove('hidden');
+        if (btn) {
+            btn.disabled = galleryLoadingMore;
+            btn.textContent = galleryLoadingMore
+                ? 'Loading more images...'
+                : `Load ${Math.min(GALLERY_PAGE_SIZE, remaining || GALLERY_PAGE_SIZE)} more${remaining > 0 ? ` (${remaining} remaining)` : ''}`;
+        }
+    }
+
+    function createGalleryCard(item, idx) {
+        const pMeta = getProviderMeta(item.provider || 'muapi');
+        const imgSrc = item.fileUrl || item.url;
+        const isChecked = state.selectMode && state.selectedIds.has(item.id);
+        const card = document.createElement('div');
+        card.className = `gallery-card-cv group relative aspect-square rounded-2xl overflow-hidden bg-[#0e0e15] border transition-all cursor-pointer shadow-lg ${
+            isChecked ? 'border-primary ring-2 ring-primary/40' : 'border-white/10 hover:border-primary/50'
+        }`;
+        card.innerHTML = `
+            <img src="${escapeHtml(imgSrc)}" loading="lazy" decoding="async" fetchpriority="low" alt="${escapeHtml(item.prompt)}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105">
+
+            ${state.selectMode ? `
+                <div class="absolute top-2.5 left-2.5 z-20 w-6 h-6 rounded-lg border-2 flex items-center justify-center font-black text-xs transition-all ${
+                    isChecked ? 'bg-primary border-primary text-black' : 'bg-black/60 border-white/50 text-transparent'
+                }">✓</div>
+            ` : ''}
+
+            <!-- Top Bar Badges -->
+            <div class="absolute top-2 ${state.selectMode ? 'left-10' : 'left-2'} right-2 flex items-center justify-between gap-1 pointer-events-none">
+                <div class="flex items-center gap-1 min-w-0 bg-black/65 backdrop-blur-md px-2 py-0.5 rounded-lg border border-white/10">
+                    <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${pMeta.color}"></span>
+                    <span class="text-[10px] font-bold text-white/90 truncate max-w-[110px]">${escapeHtml(item.modelName || item.model)}</span>
+                </div>
+                <div class="flex items-center gap-1 pointer-events-auto">
+                    ${item.localPath ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[9px] font-bold" title="Auto-saved to local PC">💾</span>' : ''}
+                    ${item.cloudUrl ? '<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[9px] font-bold" title="Synced to Cloud">☁</span>' : ''}
+                    <button type="button" class="card-fav w-6 h-6 rounded-lg bg-black/65 backdrop-blur-md border border-white/10 flex items-center justify-center text-xs ${item.favorite ? 'text-amber-300' : 'text-white/40 opacity-0 group-hover:opacity-100 hover:text-amber-300'} transition-all" title="Favorite">${item.favorite ? '★' : '☆'}</button>
+                </div>
+            </div>
+
+            <!-- Hover Bottom Action Overlay -->
+            <div class="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-2">
+                <p class="text-[11px] text-white/90 line-clamp-2 leading-snug">${escapeHtml(item.prompt || '(No prompt)')}</p>
+                <div class="flex items-center justify-between gap-1">
+                    <div class="flex items-center gap-1">
+                        <button type="button" class="card-reuse px-2 py-1 rounded-lg bg-primary text-black text-[10px] font-black hover:brightness-110 transition-all" title="${t('gallery.reuseSettings')}">↻ Reuse</button>
+                        <button type="button" class="card-ref px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold transition-all" title="${t('gallery.useAsReference')}">🖼 Ref</button>
+                        <button type="button" class="card-animate px-1.5 py-1 rounded-lg bg-purple-500/30 hover:bg-purple-500/55 text-purple-100 text-[10px] font-bold transition-all" title="Animate this image in Video Studio">🎬</button>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        ${item.localPath && isElectronStorageAvailable() ? '<button type="button" class="card-folder w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] flex items-center justify-center" title="Show in Folder">📂</button>' : ''}
+                        <button type="button" class="card-dl w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center justify-center" title="Download">↓</button>
+                        <button type="button" class="card-del w-6 h-6 rounded-lg bg-red-500/25 hover:bg-red-500/60 text-red-200 text-[10px] flex items-center justify-center" title="Delete">🗑</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        card.querySelector('.card-fav').onclick = async (e) => {
+            e.stopPropagation();
+            item.favorite = !item.favorite;
+            await updateGalleryItem(item.id, { favorite: item.favorite });
+            renderGallery();
+        };
+        card.querySelector('.card-reuse').onclick = (e) => {
+            e.stopPropagation();
+            applyItemToComposer(item, { promptOnly: false });
+        };
+        card.querySelector('.card-ref').onclick = (e) => {
+            e.stopPropagation();
+            useGeneratedImageAsReference(item);
+        };
+        card.querySelector('.card-animate').onclick = (e) => {
+            e.stopPropagation();
+            requestAnimateInVideoStudio(item);
+        };
+        card.querySelector('.card-folder')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            window.dreamfield?.storage?.revealFile(item.localPath);
+        });
+        card.querySelector('.card-dl').onclick = (e) => {
+            e.stopPropagation();
+            downloadImage(imgSrc, `dreamfield-${item.id || idx}.png`);
+        };
+        card.querySelector('.card-del').onclick = async (e) => {
+            e.stopPropagation();
+            await deleteGalleryItem(item.id);
+            galleryItems = galleryItems.filter((g) => g.id !== item.id);
+            galleryTotal = Math.max(galleryItems.length, galleryTotal - 1);
+            state.selectedIds.delete(item.id);
+            renderGallery();
+        };
+
+        card.onclick = () => {
+            if (state.selectMode) {
+                if (state.selectedIds.has(item.id)) state.selectedIds.delete(item.id);
+                else state.selectedIds.add(item.id);
+                renderGallery();
+                return;
+            }
+            const currentIdx = Math.max(0, galleryItems.findIndex((g) => g.id === item.id));
+            openGalleryLightbox({
+                items: galleryItems,
+                initialIndex: currentIdx,
+                onReuseAll: (it) => applyItemToComposer(it, { promptOnly: false }),
+                onReusePromptOnly: (it) => applyItemToComposer(it, { promptOnly: true }),
+                onUseAsReference: (it) => useGeneratedImageAsReference(it),
+                onRegenerateVariant: (it) => triggerGenerate({ ...it, seed: -1 }),
+                onToggleFavorite: async (it) => {
+                    await updateGalleryItem(it.id, { favorite: it.favorite });
+                    renderGallery();
+                },
+                onItemUpdated: async (it) => {
+                    await updateGalleryItem(it.id, { cloudUrl: it.cloudUrl, cloudProvider: it.cloudProvider });
+                    renderGallery();
+                },
+                onDelete: async (it) => {
+                    await deleteGalleryItem(it.id);
+                    galleryItems = galleryItems.filter((g) => g.id !== it.id);
+                    galleryTotal = Math.max(galleryItems.length, galleryTotal - 1);
+                    renderGallery();
+                },
+            });
+        };
+
+        return card;
+    }
+
     function renderGallery() {
         const filtered = getFilteredGallery();
         const activeCount = queueJobs.filter((j) => j.status === 'running').length;
         const queuedCount = queueJobs.filter((j) => j.status === 'queued').length;
         const failedCount = queueJobs.filter((j) => j.status === 'failed').length;
 
-        toolbar.querySelector('#gal-count').textContent = String(filtered.length);
+        const totalShown = Math.max(galleryTotal, filtered.length);
+        toolbar.querySelector('#gal-count').textContent = filtered.length < totalShown
+            ? `${filtered.length}/${totalShown}`
+            : String(totalShown);
         const qBadge = toolbar.querySelector('#gal-queue-badge');
         const qLabel = toolbar.querySelector('#gal-queue-label');
         const clearFailedBtn = toolbar.querySelector('#gal-clear-failed');
@@ -1869,7 +2238,10 @@ export function ImageStudio() {
         galleryGrid.className = getGridClasses();
         galleryGrid.innerHTML = '';
 
-        if (!hasAnything) return;
+        if (!hasAnything) {
+            updateLoadMoreFooter();
+            return;
+        }
 
         // ── 1. Render Live Queue / Failed Cards at top of Gallery ──
         queueJobs.forEach((job) => {
@@ -1924,126 +2296,18 @@ export function ImageStudio() {
             galleryGrid.appendChild(card);
         });
 
-        // ── 2. Render Finished Gallery Cards (Higgsfield-style) ──
+        // ── 2. Render Loaded Gallery Cards (Pinterest-style 20 per page) ──
         bulkBar.classList.toggle('hidden', !state.selectMode);
         bulkBar.classList.toggle('flex', state.selectMode);
         const bulkCountEl = bulkBar.querySelector('#bulk-count');
         if (bulkCountEl) bulkCountEl.textContent = `${state.selectedIds.size} selected`;
 
+        const frag = document.createDocumentFragment();
         filtered.forEach((item, idx) => {
-            const pMeta = getProviderMeta(item.provider || 'muapi');
-            const imgSrc = item.fileUrl || item.url;
-            const isChecked = state.selectMode && state.selectedIds.has(item.id);
-            const card = document.createElement('div');
-            card.className = `group relative aspect-square rounded-2xl overflow-hidden bg-[#0e0e15] border transition-all cursor-pointer shadow-lg ${
-                isChecked ? 'border-primary ring-2 ring-primary/40' : 'border-white/10 hover:border-primary/50'
-            }`;
-            card.innerHTML = `
-                <img src="${escapeHtml(imgSrc)}" loading="lazy" alt="${escapeHtml(item.prompt)}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105">
-
-                ${state.selectMode ? `
-                    <div class="absolute top-2.5 left-2.5 z-20 w-6 h-6 rounded-lg border-2 flex items-center justify-center font-black text-xs transition-all ${
-                        isChecked ? 'bg-primary border-primary text-black' : 'bg-black/60 border-white/50 text-transparent'
-                    }">✓</div>
-                ` : ''}
-
-                <!-- Top Bar Badges -->
-                <div class="absolute top-2 ${state.selectMode ? 'left-10' : 'left-2'} right-2 flex items-center justify-between gap-1 pointer-events-none">
-                    <div class="flex items-center gap-1 min-w-0 bg-black/65 backdrop-blur-md px-2 py-0.5 rounded-lg border border-white/10">
-                        <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${pMeta.color}"></span>
-                        <span class="text-[10px] font-bold text-white/90 truncate max-w-[110px]">${escapeHtml(item.modelName || item.model)}</span>
-                    </div>
-                    <div class="flex items-center gap-1 pointer-events-auto">
-                        ${item.localPath ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[9px] font-bold" title="Auto-saved to local PC">💾</span>' : ''}
-                        ${item.cloudUrl ? '<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[9px] font-bold" title="Synced to Cloud">☁</span>' : ''}
-                        <button type="button" class="card-fav w-6 h-6 rounded-lg bg-black/65 backdrop-blur-md border border-white/10 flex items-center justify-center text-xs ${item.favorite ? 'text-amber-300' : 'text-white/40 opacity-0 group-hover:opacity-100 hover:text-amber-300'} transition-all" title="Favorite">${item.favorite ? '★' : '☆'}</button>
-                    </div>
-                </div>
-
-                <!-- Hover Bottom Action Overlay -->
-                <div class="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-2">
-                    <p class="text-[11px] text-white/90 line-clamp-2 leading-snug">${escapeHtml(item.prompt || '(No prompt)')}</p>
-                    <div class="flex items-center justify-between gap-1">
-                        <div class="flex items-center gap-1">
-                            <button type="button" class="card-reuse px-2 py-1 rounded-lg bg-primary text-black text-[10px] font-black hover:brightness-110 transition-all" title="${t('gallery.reuseSettings')}">↻ Reuse</button>
-                            <button type="button" class="card-ref px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold transition-all" title="${t('gallery.useAsReference')}">🖼 Ref</button>
-                            <button type="button" class="card-animate px-1.5 py-1 rounded-lg bg-purple-500/30 hover:bg-purple-500/55 text-purple-100 text-[10px] font-bold transition-all" title="Animate this image in Video Studio">🎬</button>
-                        </div>
-                        <div class="flex items-center gap-1">
-                            ${item.localPath && isElectronStorageAvailable() ? '<button type="button" class="card-folder w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] flex items-center justify-center" title="Show in Folder">📂</button>' : ''}
-                            <button type="button" class="card-dl w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center justify-center" title="Download">↓</button>
-                            <button type="button" class="card-del w-6 h-6 rounded-lg bg-red-500/25 hover:bg-red-500/60 text-red-200 text-[10px] flex items-center justify-center" title="Delete">🗑</button>
-                        </div>
-                    </div>
-                </div>
-            `;
-
-            card.querySelector('.card-fav').onclick = async (e) => {
-                e.stopPropagation();
-                item.favorite = !item.favorite;
-                await updateGalleryItem(item.id, { favorite: item.favorite });
-                renderGallery();
-            };
-            card.querySelector('.card-reuse').onclick = (e) => {
-                e.stopPropagation();
-                applyItemToComposer(item, { promptOnly: false });
-            };
-            card.querySelector('.card-ref').onclick = (e) => {
-                e.stopPropagation();
-                useGeneratedImageAsReference(item);
-            };
-            card.querySelector('.card-animate').onclick = (e) => {
-                e.stopPropagation();
-                requestAnimateInVideoStudio(item);
-            };
-            card.querySelector('.card-folder')?.addEventListener('click', (e) => {
-                e.stopPropagation();
-                window.dreamfield?.storage?.revealFile(item.localPath);
-            });
-            card.querySelector('.card-dl').onclick = (e) => {
-                e.stopPropagation();
-                downloadImage(imgSrc, `dreamfield-${item.id || idx}.png`);
-            };
-            card.querySelector('.card-del').onclick = async (e) => {
-                e.stopPropagation();
-                await deleteGalleryItem(item.id);
-                galleryItems = galleryItems.filter((g) => g.id !== item.id);
-                state.selectedIds.delete(item.id);
-                renderGallery();
-            };
-
-            card.onclick = () => {
-                if (state.selectMode) {
-                    if (state.selectedIds.has(item.id)) state.selectedIds.delete(item.id);
-                    else state.selectedIds.add(item.id);
-                    renderGallery();
-                    return;
-                }
-                openGalleryLightbox({
-                    items: filtered,
-                    initialIndex: idx,
-                    onReuseAll: (it) => applyItemToComposer(it, { promptOnly: false }),
-                    onReusePromptOnly: (it) => applyItemToComposer(it, { promptOnly: true }),
-                    onUseAsReference: (it) => useGeneratedImageAsReference(it),
-                    onRegenerateVariant: (it) => triggerGenerate({ ...it, seed: -1 }),
-                    onToggleFavorite: async (it) => {
-                        await updateGalleryItem(it.id, { favorite: it.favorite });
-                        renderGallery();
-                    },
-                    onItemUpdated: async (it) => {
-                        await updateGalleryItem(it.id, { cloudUrl: it.cloudUrl, cloudProvider: it.cloudProvider });
-                        renderGallery();
-                    },
-                    onDelete: async (it) => {
-                        await deleteGalleryItem(it.id);
-                        galleryItems = galleryItems.filter((g) => g.id !== it.id);
-                        renderGallery();
-                    },
-                });
-            };
-
-            galleryGrid.appendChild(card);
+            frag.appendChild(createGalleryCard(item, idx));
         });
+        galleryGrid.appendChild(frag);
+        updateLoadMoreFooter();
     }
 
     // =========================================================================
@@ -2081,9 +2345,11 @@ export function ImageStudio() {
         }
     }
 
+    let galSearchTimer = null;
     toolbar.querySelector('#gal-search').oninput = (e) => {
         state.searchQuery = e.target.value;
-        renderGallery();
+        clearTimeout(galSearchTimer);
+        galSearchTimer = setTimeout(() => refreshImageGallery(), 180);
     };
     toolbar.querySelector('#gal-fav-filter').onclick = (e) => {
         state.onlyFavorites = !state.onlyFavorites;
@@ -2092,11 +2358,11 @@ export function ImageStudio() {
                 ? 'border-amber-400/50 bg-amber-400/20 text-amber-300'
                 : 'border-white/10 bg-white/5 hover:bg-white/10 text-white/65'
         }`;
-        renderGallery();
+        refreshImageGallery();
     };
     toolbar.querySelector('#gal-provider-filter').onchange = (e) => {
         state.galleryProviderFilter = e.target.value;
-        renderGallery();
+        refreshImageGallery();
     };
     toolbar.querySelectorAll('.density-btn').forEach((btn) => {
         btn.onclick = () => {
@@ -2151,18 +2417,87 @@ export function ImageStudio() {
             await deleteGalleryItem(id);
         }
         galleryItems = galleryItems.filter((g) => !state.selectedIds.has(g.id));
+        galleryTotal = Math.max(galleryItems.length, galleryTotal - count);
         state.selectedIds.clear();
         renderGallery();
     };
 
     async function refreshImageGallery() {
+        const token = ++galleryLoadToken;
+        galleryLoadingMore = false;
         const icon = toolbar.querySelector('.gal-refresh-icon');
         if (icon) icon.classList.add('animate-spin');
         try {
-            galleryItems = await listGalleryItems('image');
+            const page = await listGalleryPage({
+                mediaType: 'image',
+                offset: 0,
+                limit: GALLERY_PAGE_SIZE,
+                searchQuery: state.searchQuery,
+                onlyFavorites: state.onlyFavorites,
+                providerFilter: state.galleryProviderFilter,
+            });
+            if (token !== galleryLoadToken) return;
+            galleryItems = page.items;
+            galleryTotal = page.total;
+            galleryHasMore = page.hasMore;
             renderGallery();
         } finally {
             setTimeout(() => icon?.classList.remove('animate-spin'), 350);
+        }
+    }
+
+    async function loadNextImageGalleryPage() {
+        if (galleryLoadingMore || !galleryHasMore) return;
+        const token = galleryLoadToken;
+        galleryLoadingMore = true;
+        updateLoadMoreFooter();
+        try {
+            const page = await listGalleryPage({
+                mediaType: 'image',
+                offset: galleryItems.length,
+                limit: GALLERY_PAGE_SIZE,
+                searchQuery: state.searchQuery,
+                onlyFavorites: state.onlyFavorites,
+                providerFilter: state.galleryProviderFilter,
+            });
+            if (token !== galleryLoadToken) return;
+            const seen = new Set(galleryItems.map((it) => it.id));
+            const newItems = page.items.filter((it) => !seen.has(it.id));
+            const startIdx = galleryItems.length;
+            galleryItems.push(...newItems);
+            galleryTotal = Math.max(page.total, galleryItems.length);
+            galleryHasMore = page.hasMore && newItems.length > 0;
+
+            // Append ONLY the newly fetched 20 cards without clearing or re-decoding existing images!
+            if (newItems.length > 0) {
+                const frag = document.createDocumentFragment();
+                newItems.forEach((item, offsetIdx) => {
+                    frag.appendChild(createGalleryCard(item, startIdx + offsetIdx));
+                });
+                galleryGrid.appendChild(frag);
+            }
+            const countEl = toolbar.querySelector('#gal-count');
+            if (countEl) {
+                countEl.textContent = galleryItems.length < galleryTotal
+                    ? `${galleryItems.length}/${galleryTotal}`
+                    : String(galleryTotal);
+            }
+        } finally {
+            galleryLoadingMore = false;
+            updateLoadMoreFooter();
+        }
+    }
+
+    loadMoreWrap.querySelector('#gal-load-more-btn')?.addEventListener('click', () => loadNextImageGalleryPage());
+    if (typeof IntersectionObserver !== 'undefined') {
+        const galSentinel = loadMoreWrap.querySelector('#gal-load-more-sentinel');
+        if (galSentinel) {
+            const galObserver = new IntersectionObserver((entries) => {
+                if (entries.some((e) => e.isIntersecting)) {
+                    loadNextImageGalleryPage();
+                }
+            }, { root: galleryScroll, rootMargin: '260px' });
+            galObserver.observe(galSentinel);
         }
     }
 
@@ -2183,8 +2518,7 @@ export function ImageStudio() {
             const allLocal = await listGalleryItems(null);
             const res = await syncGalleryWithCloud(allLocal);
             const merged = await mergeGalleryItems(res?.items || []);
-            galleryItems = await listGalleryItems('image');
-            renderGallery();
+            await refreshImageGallery();
             btn.innerHTML = `<span>✓ +${merged.added}</span>`;
             setTimeout(() => { btn.innerHTML = prev; btn.disabled = false; }, 1800);
         } catch (err) {
@@ -2219,6 +2553,7 @@ export function ImageStudio() {
     // =========================================================================
     imageQueue.onItemSaved = (newItem) => {
         galleryItems.unshift(newItem);
+        galleryTotal++;
         renderGallery();
     };
     imageQueue.subscribe((jobs) => {

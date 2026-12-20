@@ -7,7 +7,9 @@ import {
 } from '../lib/providers/index.js';
 import { getProviderApiKey, getFavoriteModelKeys, toggleFavoriteModelKey, getDefaultSafetyChecker } from '../lib/providers/providerStore.js';
 import {
+    GALLERY_PAGE_SIZE,
     listGalleryItems,
+    listGalleryPage,
     updateGalleryItem,
     deleteGalleryItem,
     mergeGalleryItems,
@@ -75,6 +77,10 @@ export function VideoStudio() {
     };
 
     let galleryItems = [];
+    let galleryTotal = 0;
+    let galleryHasMore = false;
+    let galleryLoadingMore = false;
+    let galleryLoadToken = 0;
     let queueJobs = videoQueue.getJobs();
     let activePopover = null; // 'model' | 'ar' | null
 
@@ -185,6 +191,15 @@ export function VideoStudio() {
     const galleryGrid = document.createElement('div');
     galleryGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4';
     galleryScroll.appendChild(galleryGrid);
+
+    const vloadMoreWrap = document.createElement('div');
+    vloadMoreWrap.id = 'vgal-load-more-wrap';
+    vloadMoreWrap.className = 'hidden w-full py-6 flex flex-col items-center justify-center gap-2 text-xs text-white/50';
+    vloadMoreWrap.innerHTML = `
+        <button id="vgal-load-more-btn" type="button" class="px-5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-white/85 font-bold transition-all"></button>
+        <div id="vgal-load-more-sentinel" class="w-full h-2"></div>
+    `;
+    galleryScroll.appendChild(vloadMoreWrap);
 
     const emptyState = document.createElement('div');
     emptyState.className = 'w-full max-w-2xl mx-auto py-16 flex flex-col items-center text-center gap-4';
@@ -873,26 +888,99 @@ export function VideoStudio() {
         }, 1);
     }
 
-    function renderGallery() {
-        const q = state.searchQuery.trim().toLowerCase();
-        const filtered = galleryItems.filter((it) => {
-            if (state.onlyFavorites && !it.favorite) return false;
-            if (q && !`${it.prompt} ${it.modelName} ${it.providerName}`.toLowerCase().includes(q)) return false;
-            return true;
-        });
+    function updateVideoLoadMoreFooter() {
+        const btn = vloadMoreWrap.querySelector('#vgal-load-more-btn');
+        const remaining = Math.max(0, galleryTotal - galleryItems.length);
+        if (!galleryHasMore && remaining <= 0) {
+            vloadMoreWrap.classList.add('hidden');
+            return;
+        }
+        vloadMoreWrap.classList.remove('hidden');
+        if (btn) {
+            btn.disabled = galleryLoadingMore;
+            btn.textContent = galleryLoadingMore
+                ? 'Loading more videos...'
+                : `Load ${Math.min(GALLERY_PAGE_SIZE, remaining || GALLERY_PAGE_SIZE)} more${remaining > 0 ? ` (${remaining} remaining)` : ''}`;
+        }
+    }
 
+    function createVideoCard(item, idx) {
+        const pMeta = getProviderMeta(item.provider);
+        const src = item.fileUrl || item.url;
+        const el = document.createElement('div');
+        el.className = 'gallery-card-cv group relative aspect-video rounded-2xl overflow-hidden bg-black border border-white/10 hover:border-primary/50 cursor-pointer';
+        el.innerHTML = `
+            <video src="${escapeHtml(src)}" muted loop playsinline preload="metadata" class="w-full h-full object-cover"></video>
+            <div class="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none">
+                <span class="px-2 py-0.5 rounded-lg bg-black/70 text-[10px] font-bold text-white/90 border border-white/10 truncate max-w-[70%]"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1" style="background:${pMeta.color}"></span>${escapeHtml(item.modelName || item.model)}</span>
+                <button type="button" class="vfav pointer-events-auto w-6 h-6 rounded-lg bg-black/70 text-xs ${item.favorite ? 'text-amber-300' : 'text-white/40'}">${item.favorite ? '★' : '☆'}</button>
+            </div>
+            <div class="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/95 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-between gap-2">
+                <button type="button" class="vreuse px-2.5 py-1 rounded-lg bg-primary text-black text-[10px] font-black">↻ Reuse</button>
+                <div class="flex items-center gap-1">
+                    ${item.localPath && isElectronStorageAvailable() ? '<button type="button" class="vfolder px-2 py-1 rounded-lg bg-white/15 text-white text-[10px]">📂</button>' : ''}
+                    <button type="button" class="vdl px-2 py-1 rounded-lg bg-white/15 text-white text-[10px]">↓</button>
+                    <button type="button" class="vdel px-2 py-1 rounded-lg bg-red-500/30 text-red-200 text-[10px]">🗑</button>
+                </div>
+            </div>
+        `;
+        const vid = el.querySelector('video');
+        el.onmouseenter = () => vid.play().catch(() => {});
+        el.onmouseleave = () => { vid.pause(); vid.currentTime = 0; };
+        el.querySelector('.vfav').onclick = async (e) => { e.stopPropagation(); item.favorite = !item.favorite; await updateGalleryItem(item.id, { favorite: item.favorite }); renderGallery(); };
+        el.querySelector('.vreuse').onclick = (e) => {
+            e.stopPropagation();
+            state.prompt = item.prompt || '';
+            textarea.value = state.prompt;
+            const found = getUnifiedVideoModels().find((m) => m.provider === item.provider && m.id === item.model);
+            if (found) selectModel(found);
+            else syncUI();
+        };
+        el.querySelector('.vfolder')?.addEventListener('click', (e) => { e.stopPropagation(); window.dreamfield?.storage?.revealFile(item.localPath); });
+        el.querySelector('.vdl').onclick = (e) => { e.stopPropagation(); downloadImage(src, `dreamfield-video-${item.id || idx}.mp4`); };
+        el.querySelector('.vdel').onclick = async (e) => {
+            e.stopPropagation();
+            await deleteGalleryItem(item.id);
+            galleryItems = galleryItems.filter((g) => g.id !== item.id);
+            galleryTotal = Math.max(galleryItems.length, galleryTotal - 1);
+            renderGallery();
+        };
+        el.onclick = () => {
+            const currentIdx = Math.max(0, galleryItems.findIndex((g) => g.id === item.id));
+            openGalleryLightbox({
+                items: galleryItems,
+                initialIndex: currentIdx,
+                onReuseAll: (it) => { state.prompt = it.prompt || ''; textarea.value = state.prompt; syncUI(); },
+                onReusePromptOnly: (it) => { state.prompt = it.prompt || ''; textarea.value = state.prompt; },
+                onRegenerateVariant: (it) => triggerGenerate(it),
+                onToggleFavorite: async (it) => { await updateGalleryItem(it.id, { favorite: it.favorite }); renderGallery(); },
+                onDelete: async (it) => {
+                    await deleteGalleryItem(it.id);
+                    galleryItems = galleryItems.filter((g) => g.id !== it.id);
+                    galleryTotal = Math.max(galleryItems.length, galleryTotal - 1);
+                    renderGallery();
+                },
+            });
+        };
+        return el;
+    }
+
+    function renderGallery() {
         const running = queueJobs.filter((j) => j.status === 'running').length;
         const queued = queueJobs.filter((j) => j.status === 'queued').length;
         const failed = queueJobs.filter((j) => j.status === 'failed').length;
 
-        toolbar.querySelector('#vgal-count').textContent = String(filtered.length);
+        const totalShown = Math.max(galleryTotal, galleryItems.length);
+        toolbar.querySelector('#vgal-count').textContent = galleryItems.length < totalShown
+            ? `${galleryItems.length}/${totalShown}`
+            : String(totalShown);
         const qb = toolbar.querySelector('#vgal-queue-badge');
         qb.classList.toggle('hidden', running + queued === 0);
         qb.classList.toggle('flex', running + queued > 0);
         toolbar.querySelector('#vgal-queue-label').textContent = queued > 0 ? `${running} running · ${queued} queued` : `${running} rendering`;
         toolbar.querySelector('#vgal-clear-failed').classList.toggle('hidden', failed === 0);
 
-        const hasAny = queueJobs.length > 0 || filtered.length > 0;
+        const hasAny = queueJobs.length > 0 || galleryItems.length > 0;
         emptyState.classList.toggle('hidden', hasAny);
         galleryGrid.innerHTML = '';
 
@@ -919,55 +1007,15 @@ export function VideoStudio() {
             galleryGrid.appendChild(el);
         });
 
-        filtered.forEach((item, idx) => {
-            const pMeta = getProviderMeta(item.provider);
-            const src = item.fileUrl || item.url;
-            const el = document.createElement('div');
-            el.className = 'group relative aspect-video rounded-2xl overflow-hidden bg-black border border-white/10 hover:border-primary/50 cursor-pointer';
-            el.innerHTML = `
-                <video src="${escapeHtml(src)}" muted loop playsinline class="w-full h-full object-cover"></video>
-                <div class="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none">
-                    <span class="px-2 py-0.5 rounded-lg bg-black/70 text-[10px] font-bold text-white/90 border border-white/10 truncate max-w-[70%]"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1" style="background:${pMeta.color}"></span>${escapeHtml(item.modelName || item.model)}</span>
-                    <button type="button" class="vfav pointer-events-auto w-6 h-6 rounded-lg bg-black/70 text-xs ${item.favorite ? 'text-amber-300' : 'text-white/40'}">${item.favorite ? '★' : '☆'}</button>
-                </div>
-                <div class="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/95 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-between gap-2">
-                    <button type="button" class="vreuse px-2.5 py-1 rounded-lg bg-primary text-black text-[10px] font-black">↻ Reuse</button>
-                    <div class="flex items-center gap-1">
-                        ${item.localPath && isElectronStorageAvailable() ? '<button type="button" class="vfolder px-2 py-1 rounded-lg bg-white/15 text-white text-[10px]">📂</button>' : ''}
-                        <button type="button" class="vdl px-2 py-1 rounded-lg bg-white/15 text-white text-[10px]">↓</button>
-                        <button type="button" class="vdel px-2 py-1 rounded-lg bg-red-500/30 text-red-200 text-[10px]">🗑</button>
-                    </div>
-                </div>
-            `;
-            const vid = el.querySelector('video');
-            el.onmouseenter = () => vid.play().catch(() => {});
-            el.onmouseleave = () => { vid.pause(); vid.currentTime = 0; };
-            el.querySelector('.vfav').onclick = async (e) => { e.stopPropagation(); item.favorite = !item.favorite; await updateGalleryItem(item.id, { favorite: item.favorite }); renderGallery(); };
-            el.querySelector('.vreuse').onclick = (e) => {
-                e.stopPropagation();
-                state.prompt = item.prompt || '';
-                textarea.value = state.prompt;
-                const found = getUnifiedVideoModels().find((m) => m.provider === item.provider && m.id === item.model);
-                if (found) selectModel(found);
-                else syncUI();
-            };
-            el.querySelector('.vfolder')?.addEventListener('click', (e) => { e.stopPropagation(); window.dreamfield?.storage?.revealFile(item.localPath); });
-            el.querySelector('.vdl').onclick = (e) => { e.stopPropagation(); downloadImage(src, `dreamfield-video-${item.id}.mp4`); };
-            el.querySelector('.vdel').onclick = async (e) => { e.stopPropagation(); await deleteGalleryItem(item.id); galleryItems = galleryItems.filter((g) => g.id !== item.id); renderGallery(); };
-            el.onclick = () => openGalleryLightbox({
-                items: filtered,
-                initialIndex: idx,
-                onReuseAll: (it) => { state.prompt = it.prompt || ''; textarea.value = state.prompt; syncUI(); },
-                onReusePromptOnly: (it) => { state.prompt = it.prompt || ''; textarea.value = state.prompt; },
-                onRegenerateVariant: (it) => triggerGenerate(it),
-                onToggleFavorite: async (it) => { await updateGalleryItem(it.id, { favorite: it.favorite }); renderGallery(); },
-                onDelete: async (it) => { await deleteGalleryItem(it.id); galleryItems = galleryItems.filter((g) => g.id !== it.id); renderGallery(); },
-            });
-            galleryGrid.appendChild(el);
-        });
+        const frag = document.createDocumentFragment();
+        galleryItems.forEach((item, idx) => frag.appendChild(createVideoCard(item, idx)));
+        galleryGrid.appendChild(frag);
+        updateVideoLoadMoreFooter();
     }
 
     async function refreshGallery({ tryCloud = false } = {}) {
+        const token = ++galleryLoadToken;
+        galleryLoadingMore = false;
         const icon = toolbar.querySelector('.vgal-refresh-icon');
         if (icon) icon.classList.add('animate-spin');
         try {
@@ -981,15 +1029,78 @@ export function VideoStudio() {
                     }
                 } catch (_) { /* local reload still proceeds */ }
             }
-            galleryItems = await listGalleryItems('video');
+            const page = await listGalleryPage({
+                mediaType: 'video',
+                offset: 0,
+                limit: GALLERY_PAGE_SIZE,
+                searchQuery: state.searchQuery,
+                onlyFavorites: state.onlyFavorites,
+            });
+            if (token !== galleryLoadToken) return;
+            galleryItems = page.items;
+            galleryTotal = page.total;
+            galleryHasMore = page.hasMore;
             renderGallery();
         } finally {
             setTimeout(() => icon?.classList.remove('animate-spin'), 350);
         }
     }
 
-    toolbar.querySelector('#vgal-search').oninput = (e) => { state.searchQuery = e.target.value; renderGallery(); };
-    toolbar.querySelector('#vgal-fav').onclick = (e) => { state.onlyFavorites = !state.onlyFavorites; e.currentTarget.classList.toggle('text-amber-300', state.onlyFavorites); renderGallery(); };
+    async function loadNextVideoGalleryPage() {
+        if (galleryLoadingMore || !galleryHasMore) return;
+        const token = galleryLoadToken;
+        galleryLoadingMore = true;
+        updateVideoLoadMoreFooter();
+        try {
+            const page = await listGalleryPage({
+                mediaType: 'video',
+                offset: galleryItems.length,
+                limit: GALLERY_PAGE_SIZE,
+                searchQuery: state.searchQuery,
+                onlyFavorites: state.onlyFavorites,
+            });
+            if (token !== galleryLoadToken) return;
+            const seen = new Set(galleryItems.map((it) => it.id));
+            const newItems = page.items.filter((it) => !seen.has(it.id));
+            const startIdx = galleryItems.length;
+            galleryItems.push(...newItems);
+            galleryTotal = Math.max(page.total, galleryItems.length);
+            galleryHasMore = page.hasMore && newItems.length > 0;
+            if (newItems.length > 0) {
+                const frag = document.createDocumentFragment();
+                newItems.forEach((item, off) => frag.appendChild(createVideoCard(item, startIdx + off)));
+                galleryGrid.appendChild(frag);
+            }
+            const countEl = toolbar.querySelector('#vgal-count');
+            if (countEl) {
+                countEl.textContent = galleryItems.length < galleryTotal
+                    ? `${galleryItems.length}/${galleryTotal}`
+                    : String(galleryTotal);
+            }
+        } finally {
+            galleryLoadingMore = false;
+            updateVideoLoadMoreFooter();
+        }
+    }
+
+    vloadMoreWrap.querySelector('#vgal-load-more-btn')?.addEventListener('click', () => loadNextVideoGalleryPage());
+    if (typeof IntersectionObserver !== 'undefined') {
+        const vSentinel = vloadMoreWrap.querySelector('#vgal-load-more-sentinel');
+        if (vSentinel) {
+            const vObserver = new IntersectionObserver((entries) => {
+                if (entries.some((e) => e.isIntersecting)) loadNextVideoGalleryPage();
+            }, { root: galleryScroll, rootMargin: '260px' });
+            vObserver.observe(vSentinel);
+        }
+    }
+
+    let vSearchTimer = null;
+    toolbar.querySelector('#vgal-search').oninput = (e) => {
+        state.searchQuery = e.target.value;
+        clearTimeout(vSearchTimer);
+        vSearchTimer = setTimeout(() => refreshGallery({ tryCloud: false }), 180);
+    };
+    toolbar.querySelector('#vgal-fav').onclick = (e) => { state.onlyFavorites = !state.onlyFavorites; e.currentTarget.classList.toggle('text-amber-300', state.onlyFavorites); refreshGallery({ tryCloud: false }); };
     toolbar.querySelector('#vgal-clear-failed').onclick = () => videoQueue.clearFailed();
     toolbar.querySelector('#vgal-refresh').onclick = () => refreshGallery({ tryCloud: true });
     toolbar.querySelector('#vgal-balance-pill').onclick = async () => {
@@ -1028,7 +1139,7 @@ export function VideoStudio() {
     });
     window.addEventListener('dreamfield:gallery-synced', () => refreshGallery({ tryCloud: false }));
 
-    videoQueue.onItemSaved = (item) => { galleryItems.unshift(item); renderGallery(); };
+    videoQueue.onItemSaved = (item) => { galleryItems.unshift(item); galleryTotal++; renderGallery(); };
     videoQueue.subscribe((jobs) => { queueJobs = jobs; syncUI(); renderGallery(); });
 
     const pending = consumePendingAnimatePayload();

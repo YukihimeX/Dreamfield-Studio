@@ -4,9 +4,13 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.3`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.4`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.4`
+- **Pinterest-Style Dynamic Gallery Loading (20 at a time)**: Cursor-based IndexedDB loading + `IntersectionObserver` infinite scroll + `decoding="async"` / `content-visibility: auto` / `preload="metadata"` keeps mobile PWAs fast and crash-free even with 100+ local images/videos.
+- **Pro Magazine & Latest Smartphone Camera, Lens & Aperture Presets**: Toggleable **📷 Camera** prompt injector in **Image Studio** featuring Hasselblad X2D 100C, Phase One IQ4, Leica M11/SL3, Fujifilm GFX 100 II, Canon R5 II, Sony A7R V, Mamiya RZ67, plus iPhone 17 Pro Max, Galaxy S25 Ultra, Pixel 10 Pro, Xiaomi 15 Ultra & Vivo X200 Ultra, portrait lenses, apertures (`f/1.2`–`f/16`), and 1-click kits.
 
 ### ✨ Highlights in `v2.3.3`
 - **Full Picasa Photo Viewer**: Smooth mouse-wheel / pinch-to-zoom (`100%–600%`), `+`/`−`/`Fit` controls, double-click zoom, and click/touch drag-to-pan bounded strictly inside the app window.
@@ -76,8 +80,8 @@ Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **
 ### Option A: Automatic PC + Mobile GitHub Actions Release (Recommended)
 Push any `v*` tag to trigger [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds and publishes all individual OS & Mobile files straight to your GitHub Releases page automatically:
 ```bash
-git tag v2.3.3
-git push origin v2.3.3
+git tag v2.3.4
+git push origin v2.3.4
 ```
 Or trigger manually via **GitHub → Actions → Build & Release All Platforms (PC + Mobile) → Run workflow**.
 

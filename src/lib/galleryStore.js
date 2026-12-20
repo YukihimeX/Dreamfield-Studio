@@ -37,6 +37,8 @@ function openDb() {
     return dbPromise;
 }
 
+export const GALLERY_PAGE_SIZE = 20;
+
 function normalizeEntry(entry, defaultMediaType = 'image') {
     return {
         id: String(entry.id || `df_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`),
@@ -61,6 +63,7 @@ function normalizeEntry(entry, defaultMediaType = 'image') {
         steps: entry.steps ?? 25,
         guidanceScale: entry.guidanceScale ?? entry.guidance_scale ?? 7.5,
         style: entry.style || 'None',
+        cameraSettings: entry.cameraSettings && typeof entry.cameraSettings === 'object' ? entry.cameraSettings : null,
         lora: entry.lora || '',
         loraWeight: entry.loraWeight ?? 1.0,
         referenceImages: Array.isArray(entry.referenceImages) ? entry.referenceImages : [],
@@ -146,6 +149,91 @@ export async function listGalleryItems(mediaType = 'image') {
     }
 }
 
+function matchesGalleryFilter(item, { mediaType = 'image', searchQuery = '', onlyFavorites = false, providerFilter = 'all' } = {}) {
+    if (mediaType && item.mediaType !== mediaType) return false;
+    if (onlyFavorites && !item.favorite) return false;
+    if (providerFilter && providerFilter !== 'all' && item.provider !== providerFilter) return false;
+    const q = String(searchQuery || '').trim().toLowerCase();
+    if (q) {
+        const hay = `${item.prompt || ''} ${item.modelName || ''} ${item.model || ''} ${item.providerName || ''} ${item.provider || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+    }
+    return true;
+}
+
+/**
+ * Loads only a single page (default: 20 most recent) of gallery items using an
+ * IndexedDB descending `timestamp` cursor so mobile PWAs never pull 100+ full
+ * records (and embedded reference thumbnails) into RAM on startup.
+ */
+export async function listGalleryPage({
+    mediaType = 'image',
+    offset = 0,
+    limit = GALLERY_PAGE_SIZE,
+    searchQuery = '',
+    onlyFavorites = false,
+    providerFilter = 'all',
+} = {}) {
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    const safeLimit = Math.max(1, Number(limit) || GALLERY_PAGE_SIZE);
+    const filterOpts = { mediaType, searchQuery, onlyFavorites, providerFilter };
+
+    const db = await openDb();
+    if (db) {
+        await migrateLegacyIfNeeded(db);
+        const pageResult = await new Promise((resolve) => {
+            try {
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const store = tx.objectStore(STORE_NAME);
+                const source = store.indexNames.contains('timestamp') ? store.index('timestamp') : store;
+                const req = source.openCursor(null, 'prev');
+                const items = [];
+                let matched = 0;
+                let hasMore = false;
+
+                req.onsuccess = (ev) => {
+                    const cursor = ev.target.result;
+                    if (!cursor) {
+                        resolve({ items, total: matched, hasMore, nextOffset: safeOffset + items.length });
+                        return;
+                    }
+                    const val = cursor.value;
+                    if (val && matchesGalleryFilter(val, filterOpts)) {
+                        if (matched >= safeOffset && items.length < safeLimit) {
+                            items.push(val);
+                        } else if (matched >= safeOffset + safeLimit) {
+                            hasMore = true;
+                        }
+                        matched++;
+                    }
+                    cursor.continue();
+                };
+                req.onerror = () => resolve({ items: [], total: 0, hasMore: false, nextOffset: safeOffset });
+            } catch (_) {
+                resolve({ items: [], total: 0, hasMore: false, nextOffset: safeOffset });
+            }
+        });
+        return pageResult;
+    }
+
+    // Fallback: localStorage
+    try {
+        const raw = JSON.parse(localStorage.getItem(FALLBACK_KEY) || '[]');
+        const filtered = raw
+            .filter((item) => matchesGalleryFilter(item, filterOpts))
+            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+        const items = filtered.slice(safeOffset, safeOffset + safeLimit);
+        return {
+            items,
+            total: filtered.length,
+            hasMore: safeOffset + items.length < filtered.length,
+            nextOffset: safeOffset + items.length,
+        };
+    } catch (_) {
+        return { items: [], total: 0, hasMore: false, nextOffset: safeOffset };
+    }
+}
+
 export async function saveGalleryItem(rawEntry) {
     const entry = normalizeEntry(rawEntry, rawEntry.mediaType || 'image');
     const db = await openDb();
@@ -174,6 +262,23 @@ export async function saveGalleryItem(rawEntry) {
 }
 
 export async function updateGalleryItem(id, patch) {
+    const db = await openDb();
+    if (db) {
+        // Direct O(1) key lookup instead of loading the entire gallery into RAM
+        const existing = await new Promise((resolve) => {
+            try {
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const req = tx.objectStore(STORE_NAME).get(id);
+                req.onsuccess = () => resolve(req.result || null);
+                req.onerror = () => resolve(null);
+            } catch (_) {
+                resolve(null);
+            }
+        });
+        if (!existing) return null;
+        return saveGalleryItem({ ...existing, ...patch });
+    }
+
     const items = await listGalleryItems(null);
     const existing = items.find((i) => i.id === id);
     if (!existing) return null;
