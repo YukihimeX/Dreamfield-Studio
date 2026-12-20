@@ -1221,20 +1221,17 @@ export function ImageStudio() {
 
         // Smart Multi-Image Auto-Merge (Save Cost on Seedream 5.5, Kling, etc. — zero crop, ≤5000px JPG!)
         if (state.referenceImages.length >= 2) {
-            const mergeToggle = document.createElement('button');
+            const mergeToggle = document.createElement('label');
             mergeToggle.id = 'df-automerge-toggle';
-            mergeToggle.type = 'button';
             mergeToggle.title = 'Automatically combine multiple input images into 1 zero-crop JPEG (≤5000×5000px, auto-averaged sizes when differing widely) to save per-input-image fees!';
-            mergeToggle.className = `px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all ${
+            mergeToggle.className = `flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-all select-none ${
                 state.autoMergeRefs
                     ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
                     : 'bg-white/5 border-white/15 text-white/65 hover:text-emerald-200 hover:border-emerald-400/35'
             }`;
-            mergeToggle.textContent = state.autoMergeRefs
-                ? `✓ Auto-Merge ${state.referenceImages.length}→1 JPG`
-                : `🧩 Merge ${state.referenceImages.length}→1 (Save Cost)`;
-            mergeToggle.onclick = () => {
-                state.autoMergeRefs = !state.autoMergeRefs;
+            mergeToggle.innerHTML = `<input type="checkbox" ${state.autoMergeRefs ? 'checked' : ''} class="w-3.5 h-3.5 accent-emerald-400"><span>Merge ${state.referenceImages.length}→1 JPG (≤5000px)</span>`;
+            mergeToggle.querySelector('input').onchange = (e) => {
+                state.autoMergeRefs = Boolean(e.target.checked);
                 syncComposerUI();
                 schedulePersist();
             };

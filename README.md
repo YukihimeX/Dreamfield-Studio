@@ -4,9 +4,15 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.4`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.5`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.5`
+- **Multi-Image Merge Toggle (`≤5000×5000px` JPG) in Image & Video Studios**: Explicit checkbox toggle (`Merge N→1 JPG (≤5000px)`) in **Image Studio** and **Video Studio (Ref2V)** combines multiple input images into a single zero-crop, size-normalized JPEG (strictly capped at `5000 × 5000 px`) before sending to the API.
+- **Android APK / Mobile Custom Local Folder**: Added a **📁 Custom Local Folder** setting with `Pictures`, `Download`, and `Documents` presets, Capacitor Filesystem integration, and clean `AbortError` handling instead of raw WebView popups.
+- **Muapi.ai Live Sync CORS Handling & HTTP Routing**: Routed Muapi requests through `httpRequest(...)` (enabling Electron IPC, Capacitor native HTTP, and Mobile CORS Proxy support), added simple-GET retry + optional `./muapi-models.json` fallback, and surfaced actionable CORS guidance in browsers.
+- **Mobile-Responsive Cinema Studio**: Collapsible mobile History drawer, vertically stacked floating prompt bar, wrapped toolbar controls, viewport-clamped dropdowns, and `dvh`-aware preview heights.
 
 ### ✨ Highlights in `v2.3.4`
 - **Pinterest-Style Dynamic Gallery Loading (20 at a time)**: Cursor-based IndexedDB loading + `IntersectionObserver` infinite scroll + `decoding="async"` / `content-visibility: auto` / `preload="metadata"` keeps mobile PWAs fast and crash-free even with 100+ local images/videos.

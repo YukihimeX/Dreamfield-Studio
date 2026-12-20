@@ -1,6 +1,6 @@
 import { getModelById, getVideoModelById, getI2IModelById, getI2VModelById, getV2VModelById, getLipSyncModelById } from './models.js';
 import { pollForGenerationResult } from '../../packages/studio/src/utils/generationLifecycle.js';
-import { httpRequest } from './providers/httpClient.js';
+import { httpRequest, hasElectronHttp } from './providers/httpClient.js';
 import { getSyncedModels, setSyncedModels } from './providers/providerStore.js';
 
 export const MUAPI_CURATED_VOICE_MODELS = [
@@ -172,21 +172,11 @@ export class MuapiClient {
     }
 
     async _postJson(url, key, payload, signal) {
-        const useElectronProxy = typeof window !== 'undefined' && Boolean(window.dreamfield?.http?.request);
-        if (useElectronProxy) {
-            const fullUrl = url.startsWith('http') ? url : `https://api.muapi.ai${url}`;
-            return httpRequest({
-                url: fullUrl,
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-key': key,
-                },
-                body: JSON.stringify(payload),
-                signal,
-            });
-        }
-        return fetch(url, {
+        const fullUrl = url.startsWith('http')
+            ? url
+            : (hasElectronHttp() ? `https://api.muapi.ai${url}` : `${this.baseUrl}${url}`);
+        return httpRequest({
+            url: fullUrl,
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -734,9 +724,10 @@ export class MuapiClient {
 export const muapi = new MuapiClient();
 
 /**
- * Syncs live Muapi.ai models from GET https://api.muapi.ai/api/v1/models
- * (with fallback to /v1/models), normalizes image/video/ref2v/lipsync/voice models,
- * and caches them in providerStore.
+ * Syncs live Muapi.ai models from GET https://api.muapi.ai/api/v1/models,
+ * normalizes image/video/ref2v/lipsync/voice models, and caches them in providerStore.
+ * In browser/PWA environments where api.muapi.ai blocks CORS preflight, cleanly
+ * falls back to simple GET / bundled snapshot or surfaces an actionable error.
  */
 export async function syncMuapiModels() {
     const key = muapi.getKey();
@@ -745,15 +736,66 @@ export async function syncMuapiModels() {
         ? 'https://api.muapi.ai/api/v1/models'
         : `${muapi.baseUrl}/api/v1/models`;
 
-    const resp = await httpRequest({
-        url: primaryUrl,
-        method: 'GET',
-        headers: {
-            'x-api-key': key,
-            Authorization: `Bearer ${key}`,
-        },
-        timeoutMs: 60_000,
-    });
+    let resp = null;
+    let lastNetworkErr = null;
+
+    try {
+        resp = await httpRequest({
+            url: primaryUrl,
+            method: 'GET',
+            headers: {
+                'x-api-key': key,
+                Authorization: `Bearer ${key}`,
+            },
+            timeoutMs: 60_000,
+        });
+    } catch (err) {
+        lastNetworkErr = err;
+    }
+
+    // Retry without custom headers (avoids CORS preflight if server allows simple GET)
+    if (!resp && !useElectronProxy) {
+        try {
+            resp = await httpRequest({
+                url: primaryUrl,
+                method: 'GET',
+                headers: {},
+                timeoutMs: 30_000,
+            });
+        } catch (err) {
+            lastNetworkErr = err;
+        }
+    }
+
+    // Optional same-origin static snapshot fallback for GitHub Pages / PWA hosting
+    if (!resp && !useElectronProxy && typeof fetch === 'function') {
+        try {
+            const localResp = await fetch('./muapi-models.json');
+            if (localResp.ok) {
+                const localData = await localResp.json().catch(() => ({}));
+                const localList = Array.isArray(localData)
+                    ? localData
+                    : (Array.isArray(localData.models) ? localData.models : (Array.isArray(localData.data) ? localData.data : []));
+                if (localList.length > 0) {
+                    const normalized = localList.map((m) => (m.provider === 'muapi' ? m : normalizeMuapiModel(m))).filter(Boolean);
+                    setSyncedModels('muapi', normalized);
+                    return normalized;
+                }
+            }
+        } catch (_) { /* ignore */ }
+    }
+
+    if (!resp) {
+        const msg = String(lastNetworkErr?.message || 'Failed to fetch');
+        if (/failed to fetch|networkerror|load failed|cors/i.test(msg) && !useElectronProxy) {
+            throw new Error(
+                'Muapi.ai blocked this browser request (CORS policy on api.muapi.ai/api/v1/models). ' +
+                'Use the Dreamfield-Studio Desktop app or Android APK (native HTTP bypasses CORS), ' +
+                'or configure a Mobile / Browser CORS Proxy URL in Settings → API Providers.'
+            );
+        }
+        throw lastNetworkErr || new Error('Failed to sync Muapi.ai models.');
+    }
 
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {

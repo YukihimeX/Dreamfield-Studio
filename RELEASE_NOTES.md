@@ -1,5 +1,23 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.5
+
+### 🧩 Multi-Image Merge Toggle (`≤5000×5000px`) & Mobile Fixes
+- **Explicit Multi-Image Merge Checkbox (`Merge N→1 JPG (≤5000px)`)**:
+  - **Video Studio (`Ref2V`)**: Added a persistent **Merge N→1 JPG (≤5000px)** checkbox toggle in the Ref2V multi-media tray and wired `mergeReferenceImagesToJpeg(..., { maxDimension: 5000, quality: 0.9 })` into `triggerGenerate` (with automatic provider upload for Muapi & WaveSpeedAI) to combine 2+ reference images into a single zero-crop JPEG strictly capped at **5000 × 5000 px**.
+  - **Image Studio**: Upgraded the multi-image Auto-Merge pill into an explicit checkbox toggle clearly indicating the `≤5000px` dimension cap.
+- **Android APK / Mobile Custom Local Folder (`src/lib/autoSaveService.js`, `src/components/SettingsModal.js`)**:
+  - Added a **📁 Custom Local Folder** section with `Pictures`, `Download`, and `Documents` presets, path sanitization, and Capacitor native Filesystem saving (`Documents/<folder>/`).
+  - Replaced raw WebView `AbortError` popups with clean desktop cancel handling and inline mobile guidance.
+- **Muapi.ai Live Sync CORS & Proxy Fix (`src/lib/muapi.js`)**:
+  - Routed `MuapiClient._postJson()` through `httpRequest(...)` so Electron IPC, Capacitor native HTTP, and configured Mobile CORS Proxy URLs apply uniformly.
+  - Updated `syncMuapiModels()` to retry as a simple headerless GET, check for an optional same-origin `./muapi-models.json` snapshot, and display an actionable CORS message instead of raw `Failed to fetch`.
+- **Mobile-Responsive Cinema Studio (`src/components/CinemaStudio.js`)**:
+  - Converted the fixed `HISTORY` sidebar into a collapsible mobile drawer (`🕒 History` / `✕ Close`) while keeping it docked on desktop.
+  - Stacked the floating prompt bar vertically on mobile, wrapped toolbar controls, clamped AR/Resolution dropdowns inside `window.innerWidth`, and updated hero/canvas spacing to use `dvh`.
+
+---
+
 ## v2.3.4
 
 ### ⚡ Mobile RAM Optimization & Pro Camera Presets

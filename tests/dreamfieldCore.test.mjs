@@ -505,6 +505,78 @@ test('galleryStore listGalleryPage returns only 20 latest items per page and sup
     }
 });
 
+test('autoSaveService sanitizes custom local folder paths and falls back to default', async () => {
+    const { getCustomLocalFolder, setCustomLocalFolder } = await import('../src/lib/autoSaveService.js');
+    const prevLS = globalThis.localStorage;
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    try {
+        assert.equal(getCustomLocalFolder(), 'Pictures/Dreamfield-Studio');
+        assert.equal(setCustomLocalFolder('/../Download\\MyShots///'), '/Download/MyShots'.replace(/^\/+/, ''));
+        assert.equal(getCustomLocalFolder(), 'Download/MyShots');
+        assert.equal(setCustomLocalFolder('   '), 'Pictures/Dreamfield-Studio');
+    } finally {
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
 
+test('pickWebDirectory handles AbortError cleanly on desktop and explains Android block', async () => {
+    const { pickWebDirectory } = await import('../src/lib/autoSaveService.js');
+    const prevWin = globalThis.window;
+    const prevNav = globalThis.navigator;
+    try {
+        // Desktop abort returns { cancelled: true, name: '' }
+        const abortErr = Object.assign(new Error('The user aborted a request.'), { name: 'AbortError' });
+        globalThis.window = {
+            showDirectoryPicker: async () => { throw abortErr; },
+        };
+        Object.defineProperty(globalThis, 'navigator', {
+            value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+            configurable: true,
+        });
+        const desktopRes = await pickWebDirectory();
+        assert.deepEqual(desktopRes, { cancelled: true, name: '' });
 
+        // Mobile abort throws actionable Custom Local Folder error
+        Object.defineProperty(globalThis, 'navigator', {
+            value: { userAgent: 'Mozilla/5.0 (Linux; Android 14)' },
+            configurable: true,
+        });
+        await assert.rejects(() => pickWebDirectory(), /Custom Local Folder/i);
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+        if (prevNav === undefined) delete globalThis.navigator;
+        else Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
+    }
+});
 
+test('syncMuapiModels surfaces actionable CORS error instead of raw Failed to fetch in browser', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevLS = globalThis.localStorage;
+    const store = new Map([['muapi_key', 'test-key']]);
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    globalThis.fetch = async () => {
+        throw new TypeError('Failed to fetch');
+    };
+    try {
+        const { syncMuapiModels } = await import('../src/lib/muapi.js');
+        await assert.rejects(
+            () => syncMuapiModels(),
+            /CORS policy.*api\.muapi\.ai\/api\/v1\/models/i
+        );
+    } finally {
+        globalThis.fetch = prevFetch;
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
