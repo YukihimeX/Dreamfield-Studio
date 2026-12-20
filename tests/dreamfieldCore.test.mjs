@@ -822,6 +822,38 @@ test('referenceUtils flags legacy thumbnail-only fallbacks as isLowResThumb inst
     assert.equal(persisted[0].isLowResThumb, true);
 });
 
+test('autoSaveService persists merged-image auto-save settings and builds safe filename prefixes', async () => {
+    const {
+        getMergedAutoSave,
+        setMergedAutoSave,
+        getMergedLocalFolder,
+        setMergedLocalFolder,
+        buildFolderFilenamePrefix,
+    } = await import('../src/lib/autoSaveService.js');
+    const prevLS = globalThis.localStorage;
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    try {
+        assert.equal(getMergedAutoSave(), true);
+        setMergedAutoSave(false);
+        assert.equal(getMergedAutoSave(), false);
+        setMergedAutoSave(true);
+        assert.equal(getMergedAutoSave(), true);
+
+        assert.equal(getMergedLocalFolder(), 'Pictures/Dreamfield-Studio/Merged');
+        assert.equal(setMergedLocalFolder('/../Download\\My Merged///'), 'Download/My Merged');
+        assert.equal(buildFolderFilenamePrefix('Pictures/Dreamfield-Studio/My Merged!'), 'My_Merged_');
+    } finally {
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
+
+
 
 
 

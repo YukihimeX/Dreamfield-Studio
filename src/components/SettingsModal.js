@@ -29,6 +29,12 @@ import {
     isMobileDevice,
     getCustomLocalFolder,
     setCustomLocalFolder,
+    getMergedAutoSave,
+    setMergedAutoSave,
+    getMergedLocalFolder,
+    setMergedLocalFolder,
+    getWebMergedDirectoryName,
+    pickWebMergedDirectory,
 } from '../lib/autoSaveService.js';
 import {
     getMobileCloudConfig,
@@ -462,21 +468,27 @@ export function SettingsModal(onClose, initialTab = 'api') {
             const webAuto = getWebAutoDownload();
             const dirName = getWebDirectoryName();
             const customFolder = getCustomLocalFolder();
+            const mergedAuto = getMergedAutoSave();
+            const mergedFolder = getMergedLocalFolder();
+            const mergedDirName = getWebMergedDirectoryName();
             const isMobile = isMobileDevice();
             const isCap = isCapacitorNative();
             panel.innerHTML = `
                 <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 leading-relaxed">
                     ${isCap
-                        ? `<strong>Mobile App Storage (Android / iOS):</strong> Android/iOS WebViews restrict desktop folder pickers. Choose a custom subfolder below to organize saved media, or use <strong>Cloud Sync</strong> (Google Drive / S3 / WebDAV) for cross-device backup.`
-                        : `<strong>${isMobile ? 'Mobile Browser Mode' : 'Web Preview Mode'}:</strong> Full arbitrary PC folder auto-save + JSON sidecars runs natively in the <strong>Dreamfield-Studio desktop app (.exe)</strong>. Below you can configure a custom mobile folder label or ${isMobile ? 'enable safe auto-downloads' : 'pick a desktop browser session folder'}.`
+                        ? `<strong>Mobile App Storage (Android / iOS):</strong> Choose a custom subfolder below to organize saved media, or use <strong>Cloud Sync</strong> (Google Drive / S3 / WebDAV) for cross-device backup.`
+                        : `<strong>${isMobile ? 'Mobile Browser / PWA Limit:' : 'Web Preview Mode:'}</strong> ${isMobile
+                            ? 'Mobile browsers (Chrome/Safari PWA) sandbox downloads for security and <strong>always save files to your phone’s default <code>Download</code> folder</strong> — they cannot write to custom paths like <code>Pictures/</code>. Your folder name below is used as a searchable filename prefix in <code>Download</code>. For real custom local folders, use <strong>Cloud Sync</strong> or the <strong>Desktop App</strong>.'
+                            : 'Full arbitrary PC folder auto-save + JSON sidecars runs natively in the <strong>Dreamfield-Studio desktop app (.exe / .dmg / AppImage)</strong>. In Chrome/Edge desktop you can pick local session folders below.'
+                        }`
                     }
                 </div>
 
-                <!-- Custom Local Folder (Works reliably on Android APK, iOS & Mobile Web) -->
+                <!-- Custom Local Folder / Filename Prefix -->
                 <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
                     <div>
-                        <div class="font-bold text-white">📁 Custom Local Folder</div>
-                        <div id="custom-dir-status" class="text-[11px] text-emerald-300/90 mt-0.5 font-mono">Active folder: ${escapeHtml(customFolder)}</div>
+                        <div class="font-bold text-white">📁 ${isMobile && !isCap ? 'Download Label / Folder Preference' : 'Custom Local Folder'}</div>
+                        <div id="custom-dir-status" class="text-[11px] text-emerald-300/90 mt-0.5 font-mono">Active: ${escapeHtml(customFolder)}</div>
                     </div>
                     <div class="flex flex-wrap gap-1.5">
                         ${['Pictures/Dreamfield-Studio', 'Download/Dreamfield-Studio', 'Documents/Dreamfield-Studio'].map((preset) => `
@@ -489,12 +501,35 @@ export function SettingsModal(onClose, initialTab = 'api') {
                     </div>
                 </div>
 
+                <!-- Multi-Image Merged Reference Images Auto-Save -->
+                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
+                    <label class="flex items-center justify-between cursor-pointer gap-3">
+                        <div>
+                            <div class="font-bold text-white">🧩 Auto-save combined Multi-Image Merged JPG to local</div>
+                            <div class="text-[11px] text-white/45 mt-0.5">Whenever 2+ reference images are merged, automatically saves the combined JPEG locally${isMobile && !isCap ? ' (to your default Download folder with the prefix below)' : ''}.</div>
+                        </div>
+                        <input id="merged-auto-dl" type="checkbox" ${mergedAuto ? 'checked' : ''} class="w-4 h-4 accent-primary shrink-0">
+                    </label>
+                    <div class="flex items-center gap-2 pt-2 border-t border-white/10">
+                        <input id="merged-dir-input" type="text" value="${escapeHtml(mergedFolder)}" placeholder="Pictures/Dreamfield-Studio/Merged" class="flex-1 min-w-0 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-primary/60">
+                        <button id="merged-dir-save" type="button" class="px-3.5 py-2 rounded-xl bg-primary text-black font-black text-xs hover:brightness-110 shrink-0">Save</button>
+                    </div>
+                    <div id="merged-dir-status" class="text-[11px] text-emerald-300/90 font-mono">Merged folder: ${escapeHtml(mergedDirName || mergedFolder)}</div>
+                    ${!isCap ? `
+                        <div class="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                            <span class="text-[11px] text-white/55">Desktop Chrome/Edge session folder for merged images</span>
+                            <button id="merged-pick-dir" type="button" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] shrink-0">Choose Merged Folder</button>
+                        </div>
+                        <div class="text-[11px] text-red-300 hidden" id="merged-dir-err"></div>
+                    ` : ''}
+                </div>
+
                 <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
                     ${!isCap ? `
                         <div class="flex items-center justify-between gap-2">
                             <div class="min-w-0">
                                 <div class="font-bold text-white">Desktop Browser Folder Picker (File System Access API)</div>
-                                <div id="web-dir-label" class="text-[11px] text-white/45 mt-0.5">${dirName ? `Selected: ${escapeHtml(dirName)}` : (isMobile ? 'Not supported on most Android WebViews — use Custom Local Folder above' : 'No folder selected yet')}</div>
+                                <div id="web-dir-label" class="text-[11px] text-white/45 mt-0.5">${dirName ? `Selected: ${escapeHtml(dirName)}` : (isMobile ? 'Not supported on mobile browsers — downloads go to default Download folder' : 'No folder selected yet')}</div>
                             </div>
                             <button id="web-pick-dir" type="button" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold shrink-0">Choose Folder</button>
                         </div>
@@ -512,7 +547,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
             const saveCustomFolder = (val) => {
                 const savedPath = setCustomLocalFolder(val);
                 if (customInput) customInput.value = savedPath;
-                if (customStatus) customStatus.textContent = `Active folder: ${savedPath}`;
+                if (customStatus) customStatus.textContent = `Active: ${savedPath}`;
                 panel.querySelectorAll('.folder-preset-btn').forEach((b) => {
                     const active = b.dataset.folderPreset === savedPath;
                     b.className = `folder-preset-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${active ? 'bg-primary/20 border-primary/50 text-primary' : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'}`;
@@ -522,6 +557,31 @@ export function SettingsModal(onClose, initialTab = 'api') {
                 btn.onclick = () => saveCustomFolder(btn.dataset.folderPreset);
             });
             panel.querySelector('#custom-dir-save')?.addEventListener('click', () => saveCustomFolder(customInput?.value || ''));
+
+            const mergedInput = panel.querySelector('#merged-dir-input');
+            const mergedStatus = panel.querySelector('#merged-dir-status');
+            panel.querySelector('#merged-auto-dl').onchange = (e) => setMergedAutoSave(e.target.checked);
+            panel.querySelector('#merged-dir-save')?.addEventListener('click', () => {
+                const savedPath = setMergedLocalFolder(mergedInput?.value || '');
+                if (mergedInput) mergedInput.value = savedPath;
+                if (mergedStatus) mergedStatus.textContent = `Merged folder: ${savedPath}`;
+            });
+            panel.querySelector('#merged-pick-dir')?.addEventListener('click', async () => {
+                const errEl = panel.querySelector('#merged-dir-err');
+                if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+                try {
+                    const result = await pickWebMergedDirectory();
+                    if (result?.cancelled) return;
+                    if (result?.name && mergedStatus) {
+                        mergedStatus.textContent = `Merged folder: ${result.name} (active session)`;
+                    }
+                } catch (err) {
+                    if (errEl) {
+                        errEl.textContent = err.message;
+                        errEl.classList.remove('hidden');
+                    }
+                }
+            });
 
             panel.querySelector('#web-pick-dir')?.addEventListener('click', async () => {
                 const errEl = panel.querySelector('#web-dir-err');
