@@ -126,7 +126,7 @@ jobs:
       - run: npm run vite:build
       - name: Scaffold Capacitor Android & Build APK
         run: |
-          npm install --workspaces=false --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install --workspaces=false --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6
           npx cap add android
           npx cap sync android
           cd android
@@ -167,7 +167,7 @@ jobs:
         run: |
           ROOT_DIR="$PWD"
           VERSION=$(node -p "require('./package.json').version")
-          npm install --workspaces=false --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
+          npm install --workspaces=false --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6 @capacitor/filesystem@6
           npx cap add ios
           npx cap sync ios
           if [ -d "ios/App/App.xcworkspace" ]; then

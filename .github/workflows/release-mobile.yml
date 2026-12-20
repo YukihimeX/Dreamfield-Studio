@@ -1,0 +1,154 @@
+name: Build & Release Mobile (Android APK + iOS IPA)
+
+on:
+  push:
+    tags:
+      - 'mobile-v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Target GitHub Release tag to upload Mobile builds to (blank = v<package.json version>)'
+        required: false
+        default: ''
+        type: string
+      mobile_ref:
+        description: 'Branch or tag to build Mobile from'
+        required: false
+        default: 'Mobile'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-mobile:
+    name: Mobile Android (Universal .apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Mobile branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.mobile_ref || 'Mobile' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: npm install --workspaces=false --no-audit --no-fund
+      - run: npm run vite:build
+      - name: Scaffold Capacitor Android (+ Filesystem plugin) & Build APK
+        run: |
+          npm install --workspaces=false --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6
+          npx cap add android
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: Stage versioned Android APK
+        id: version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          mkdir -p release-mobile
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-mobile/Dreamfield-Studio-Android-${VERSION}-universal.apk"
+          ls -lh release-mobile/
+      - name: Upload Android .apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-only-android-apk
+          path: release-mobile/*.apk
+          if-no-files-found: error
+
+  build-ios-mobile:
+    name: Mobile iOS (Unsigned .ipa)
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout Mobile branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.mobile_ref || 'Mobile' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm install --workspaces=false --no-audit --no-fund
+      - run: npm run vite:build
+      - name: Scaffold Capacitor iOS (+ Filesystem plugin) & Build Unsigned IPA
+        run: |
+          ROOT_DIR="$PWD"
+          VERSION=$(node -p "require('./package.json').version")
+          npm install --workspaces=false --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6 @capacitor/filesystem@6
+          npx cap add ios
+          npx cap sync ios
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            XCODE_TARGET=(-workspace ios/App/App.xcworkspace)
+          else
+            XCODE_TARGET=(-project ios/App/App.xcodeproj)
+          fi
+          xcodebuild \
+            "${XCODE_TARGET[@]}" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -archivePath "$ROOT_DIR/build-ios/App.xcarchive" \
+            archive
+          mkdir -p "$ROOT_DIR/build-ios/Payload" "$ROOT_DIR/release-mobile"
+          cp -R "$ROOT_DIR/build-ios/App.xcarchive/Products/Applications/App.app" "$ROOT_DIR/build-ios/Payload/"
+          (cd "$ROOT_DIR/build-ios" && zip -qr "$ROOT_DIR/release-mobile/Dreamfield-Studio-iOS-${VERSION}-unsigned.ipa" Payload)
+          ls -lh "$ROOT_DIR/release-mobile/"
+      - name: Upload iOS .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-only-ios-ipa
+          path: release-mobile/*.ipa
+          if-no-files-found: ignore
+
+  publish-mobile-release:
+    name: Upload Mobile Assets to GitHub Release
+    needs: [build-android-mobile, build-ios-mobile]
+    if: always() && (needs.build-android-mobile.result == 'success' || needs.build-ios-mobile.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Mobile branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.mobile_ref || 'Mobile' }}
+      - name: Download Mobile artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: mobile-releases
+          merge-multiple: true
+      - name: Resolve target release tag
+        id: target
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          INPUT_TAG="${{ inputs.release_tag }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [[ "${GITHUB_REF}" == refs/tags/mobile-v* ]]; then
+            TAG="${GITHUB_REF_NAME#mobile-}"
+          else
+            TAG="v${VERSION}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Uploading Mobile v${VERSION} assets to release ${TAG}:"
+          ls -lh mobile-releases/
+      - name: Upload Android APK & iOS IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.target.outputs.tag }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Dreamfield-Studio ${TAG}" --notes "Mobile release built from Mobile branch."
+          fi
+          gh release upload "$TAG" mobile-releases/* --clobber
+          echo "Updated release assets for ${TAG}:"
+          gh release view "$TAG" --json assets --jq '.assets[].name'
