@@ -5,8 +5,11 @@
  */
 
 let webDirectoryHandle = null;
+let webMergedDirectoryHandle = null;
 const WEB_AUTO_DOWNLOAD_KEY = 'dreamfield_web_auto_download';
 const CUSTOM_LOCAL_FOLDER_KEY = 'dreamfield_custom_local_folder';
+const MERGED_AUTO_SAVE_KEY = 'dreamfield_merged_auto_save';
+const MERGED_LOCAL_FOLDER_KEY = 'dreamfield_merged_local_folder';
 
 export function isElectronStorageAvailable() {
     return typeof window !== 'undefined' && Boolean(window.dreamfield?.storage);
@@ -46,6 +49,39 @@ export function setCustomLocalFolder(folderPath) {
         localStorage.setItem(CUSTOM_LOCAL_FOLDER_KEY, finalPath);
     }
     return finalPath;
+}
+
+export function getMergedAutoSave() {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(MERGED_AUTO_SAVE_KEY);
+    return raw === null ? true : raw === 'true';
+}
+
+export function setMergedAutoSave(enabled) {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(MERGED_AUTO_SAVE_KEY, enabled ? 'true' : 'false');
+}
+
+export function getMergedLocalFolder() {
+    if (typeof localStorage === 'undefined') return 'Pictures/Dreamfield-Studio/Merged';
+    return localStorage.getItem(MERGED_LOCAL_FOLDER_KEY) || 'Pictures/Dreamfield-Studio/Merged';
+}
+
+export function setMergedLocalFolder(folderPath) {
+    const clean = String(folderPath || '')
+        .replace(/\\+/g, '/')
+        .replace(/\.\./g, '')
+        .replace(/^\/+|\/+$/g, '')
+        .trim();
+    const finalPath = clean || 'Pictures/Dreamfield-Studio/Merged';
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(MERGED_LOCAL_FOLDER_KEY, finalPath);
+    }
+    return finalPath;
+}
+
+export function getWebMergedDirectoryName() {
+    return webMergedDirectoryHandle?.name || '';
 }
 
 export function getWebAutoDownload() {
@@ -312,7 +348,8 @@ export async function autoSaveAndSync({ url, mediaType = 'image', metadata = {} 
         }
     } else if (getWebAutoDownload()) {
         const ext = mediaType === 'video' ? 'mp4' : 'png';
-        const filename = `dreamfield-${metadata.id || Date.now()}.${ext}`;
+        const prefix = buildFolderFilenamePrefix(getCustomLocalFolder(), 'dreamfield');
+        const filename = `${prefix}-${metadata.id || Date.now()}.${ext}`;
         const ok = await triggerSafeBlobDownload(url, filename);
         if (!ok) {
             result.saveError = 'Browser blocked automatic download (CORS). Image is safely saved in your Gallery.';
@@ -359,6 +396,135 @@ export async function manualCloudUpload(entry) {
             provider: entry.provider,
         },
     });
+}
+
+export function buildFolderFilenamePrefix(folderPath, fallback = 'dreamfield') {
+    const clean = String(folderPath || '')
+        .replace(/\\+/g, '/')
+        .replace(/\.\./g, '')
+        .replace(/^\/+|\/+$/g, '')
+        .trim();
+    const leaf = clean.split('/').filter(Boolean).pop() || fallback;
+    return leaf.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 32) || fallback;
+}
+
+/**
+ * Picks a dedicated local folder for saving combined multi-image merged references
+ * (Desktop Chromium File System Access API).
+ */
+export async function pickWebMergedDirectory() {
+    if (isCapacitorNative() || typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
+        throw new Error('Mobile browsers/PWAs restrict custom folder pickers and save downloads to your default Download folder. You can set a Merged Folder label/prefix above or use the Desktop app for custom paths.');
+    }
+    try {
+        webMergedDirectoryHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        return { cancelled: false, name: webMergedDirectoryHandle.name };
+    } catch (err) {
+        if (err?.name === 'AbortError') {
+            if (isMobileDevice()) {
+                throw new Error('Android blocked the system folder picker. Combined images will download to your default Download folder using your custom prefix.');
+            }
+            return { cancelled: true, name: '' };
+        }
+        throw err;
+    }
+}
+
+async function saveBlobToDirectoryHandle(handle, blob, filename) {
+    if (!handle || !blob) return '';
+    const fileHandle = await handle.getFileHandle(filename, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    return `${handle.name}/${filename}`;
+}
+
+async function triggerBlobFileDownload(blob, filename) {
+    if (!blob || typeof document === 'undefined' || typeof URL?.createObjectURL !== 'function') {
+        return false;
+    }
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => {
+        try { URL.revokeObjectURL(blobUrl); } catch (_) { /* ignore */ }
+    }, 1500);
+    return true;
+}
+
+/**
+ * Automatically saves a combined multi-image merged JPEG to local storage
+ * (Electron native FS -> dedicated merged folder handle -> main folder handle ->
+ * Capacitor Filesystem -> safe same-origin Blob download into Download/).
+ */
+export async function saveMergedImageToLocal(merged) {
+    if (!merged || !getMergedAutoSave()) {
+        return { saved: false, skipped: true, localPath: '', error: '' };
+    }
+
+    const prefix = buildFolderFilenamePrefix(getMergedLocalFolder(), 'Merged');
+    const dims = merged.width && merged.height ? `${merged.width}x${merged.height}` : 'combined';
+    const filename = `${prefix}_${dims}_${Date.now()}.jpg`;
+    const blob = merged.blob || merged.file || null;
+
+    try {
+        // 1. Electron Desktop native FS
+        if (isElectronStorageAvailable() && window.dreamfield?.storage?.saveMedia && merged.dataUrl) {
+            const saved = await window.dreamfield.storage.saveMedia({
+                url: merged.dataUrl,
+                mediaType: 'image',
+                metadata: {
+                    id: `merged_${Date.now()}`,
+                    model: 'merged-reference',
+                    prompt: `Merged reference (${dims})`,
+                    customSubdir: getMergedLocalFolder(),
+                },
+            });
+            if (saved?.ok) {
+                return { saved: true, skipped: false, localPath: saved.localPath || filename, error: '' };
+            }
+        }
+
+        // 2. Dedicated Desktop Browser merged folder handle
+        if (webMergedDirectoryHandle && blob) {
+            const localPath = await saveBlobToDirectoryHandle(webMergedDirectoryHandle, blob, filename);
+            return { saved: true, skipped: false, localPath, error: '' };
+        }
+
+        // 3. Main Desktop Browser folder handle
+        if (webDirectoryHandle && blob) {
+            const localPath = await saveBlobToDirectoryHandle(webDirectoryHandle, blob, filename);
+            return { saved: true, skipped: false, localPath, error: '' };
+        }
+
+        // 4. Capacitor Native App
+        if (isCapacitorNative() && merged.dataUrl) {
+            const capRes = await trySaveToCapacitorFilesystem(merged.dataUrl, 'image', filename);
+            if (capRes?.localPath) {
+                return { saved: true, skipped: false, localPath: capRes.localPath, error: '' };
+            }
+        }
+
+        // 5. Web / Mobile PWA safe same-origin Blob download (saves into OS Download/)
+        if (blob) {
+            const ok = await triggerBlobFileDownload(blob, filename);
+            if (ok) return { saved: true, skipped: false, localPath: `Download/${filename}`, error: '' };
+        }
+        if (merged.dataUrl) {
+            const ok = await triggerSafeBlobDownload(merged.dataUrl, filename);
+            if (ok) return { saved: true, skipped: false, localPath: `Download/${filename}`, error: '' };
+        }
+        return { saved: false, skipped: false, localPath: '', error: 'Could not save merged image locally.' };
+    } catch (err) {
+        console.warn('[AutoSave] Merged image local save failed:', err?.message || err);
+        return { saved: false, skipped: false, localPath: '', error: err?.message || String(err) };
+    }
 }
 
 export async function syncGalleryWithCloud(localItems = []) {

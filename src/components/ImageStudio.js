@@ -23,7 +23,7 @@ import {
     requestAnimateInVideoStudio,
 } from '../lib/galleryStore.js';
 import { imageQueue } from '../lib/generationQueue.js';
-import { isElectronStorageAvailable, syncGalleryWithCloud } from '../lib/autoSaveService.js';
+import { isElectronStorageAvailable, syncGalleryWithCloud, saveMergedImageToLocal } from '../lib/autoSaveService.js';
 import { ENHANCE_TAGS, QUICK_PROMPTS } from '../lib/promptUtils.js';
 import {
     PRO_CAMERAS,
@@ -2101,6 +2101,7 @@ export function ImageStudio() {
             generateBtn.innerHTML = `<span>🧩 Merging ${combinedRefs.length}→1 JPG...</span>`;
             try {
                 const merged = await mergeReferenceImagesToJpeg(combinedRefs, { maxDimension: 5000, quality: 0.9 });
+                saveMergedImageToLocal(merged).catch(() => {});
                 let uploadedUrl = merged.dataUrl;
                 if ((provider === 'muapi' || provider === 'wavespeed') && getProviderApiKey(provider)) {
                     try {

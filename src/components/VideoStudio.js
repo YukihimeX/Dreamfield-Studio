@@ -18,7 +18,7 @@ import {
     consumePendingAnimatePayload,
 } from '../lib/galleryStore.js';
 import { videoQueue } from '../lib/generationQueue.js';
-import { isElectronStorageAvailable, syncGalleryWithCloud } from '../lib/autoSaveService.js';
+import { isElectronStorageAvailable, syncGalleryWithCloud, saveMergedImageToLocal } from '../lib/autoSaveService.js';
 import {
     estimateGenerationCost,
     getProviderBalanceDisplay,
@@ -910,6 +910,7 @@ export function VideoStudio() {
             generateBtn.innerHTML = `<span>🧩 Merging ${state.refImages.length}→1...</span>`;
             try {
                 const merged = await mergeReferenceImagesToJpeg(state.refImages, { maxDimension: 5000, quality: 0.9 });
+                saveMergedImageToLocal(merged).catch(() => {});
                 let uploadedUrl = merged.dataUrl;
                 if ((provider === 'muapi' || provider === 'wavespeed') && getProviderApiKey(provider)) {
                     try {
