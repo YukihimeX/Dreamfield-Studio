@@ -229,11 +229,11 @@ export function VideoStudio() {
     composerDock.className = 'w-full px-3 md:px-6 pb-3 pt-2 bg-gradient-to-t from-[#050508] via-[#050508]/95 to-transparent shrink-0 z-30';
 
     const card = document.createElement('div');
-    card.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-3 md:p-4 shadow-4xl flex flex-col gap-2.5';
+    card.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-3 md:p-4 shadow-4xl flex flex-col gap-2.5 max-h-[48dvh] md:max-h-[60dvh] overflow-y-auto overscroll-contain custom-scrollbar';
 
     // Mode Switcher Bar (T2V / I2V / Ref2V Multi-Media)
     const modeBar = document.createElement('div');
-    modeBar.className = 'flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-white/10';
+    modeBar.className = 'flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-white/10 shrink-0';
     modeBar.innerHTML = `
         <div class="flex items-center gap-1.5 flex-wrap">
             <span class="text-[10px] font-black uppercase tracking-wider text-white/40 mr-1">Mode</span>
@@ -278,7 +278,7 @@ export function VideoStudio() {
     refAudiosInput.className = 'hidden';
 
     const frameTray = document.createElement('div');
-    frameTray.className = 'hidden items-center gap-2 flex-wrap pb-2 border-b border-white/10';
+    frameTray.className = 'hidden items-center gap-2 flex-wrap pb-2 border-b border-white/10 max-h-28 overflow-y-auto overscroll-contain custom-scrollbar shrink-0';
     card.appendChild(frameTray);
     card.appendChild(startInput);
     card.appendChild(endInput);

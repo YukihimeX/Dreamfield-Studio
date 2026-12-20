@@ -536,20 +536,20 @@ export function ImageStudio() {
     compareDrawer.className = 'hidden w-full max-w-5xl mx-auto mb-2.5 bg-[#101018]/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-4 shadow-4xl max-h-[52vh] overflow-y-auto custom-scrollbar text-xs';
     composerDock.appendChild(compareDrawer);
 
-    // Main Composer Card
+    // Main Composer Card (bounded scroll on mobile/short viewports so Generate stays visible above bottom tabs)
     const composerCard = document.createElement('div');
-    composerCard.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-3 md:p-4 shadow-4xl flex flex-col gap-2.5 md:gap-3 transition-all relative';
+    composerCard.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-3 md:p-4 shadow-4xl flex flex-col gap-2.5 md:gap-3 transition-all relative max-h-[48dvh] md:max-h-[60dvh] overflow-y-auto overscroll-contain custom-scrollbar';
 
     // @ Elements / Soul ID Quick-Insert Bar
     const elementsBar = document.createElement('div');
     elementsBar.id = 'df-elements-bar';
-    elementsBar.className = 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-white/10';
+    elementsBar.className = 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-white/10 shrink-0';
     composerCard.appendChild(elementsBar);
 
-    // Reference Images Tray (stays intact across model switches!)
+    // Reference Images Tray (stays intact across model switches! Scrollable when many images are attached)
     const refTray = document.createElement('div');
     refTray.id = 'ref-tray';
-    refTray.className = 'hidden items-center gap-2 flex-wrap pb-2 border-b border-white/10';
+    refTray.className = 'hidden items-center gap-2 flex-wrap pb-2 border-b border-white/10 max-h-28 overflow-y-auto overscroll-contain custom-scrollbar shrink-0';
     composerCard.appendChild(refTray);
 
     // Hidden file input for adding reference images
