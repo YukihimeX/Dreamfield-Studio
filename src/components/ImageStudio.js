@@ -586,8 +586,9 @@ export function ImageStudio() {
     elementsBar.className = 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-white/10 shrink-0';
     composerCard.appendChild(elementsBar);
 
-    // Lazily populated Recent Prompts panel (last 3 unique prompts loaded ONLY on click)
+    // Lazily populated Recent Prompts panel (shows 3 initially; Load more loads older prompts on demand)
     let recentPromptsOpen = false;
+    let recentPromptsLimit = DEFAULT_VISIBLE_PROMPTS;
     const recentPromptsPanel = document.createElement('div');
     recentPromptsPanel.id = 'df-recent-prompts-panel';
     recentPromptsPanel.className = 'hidden flex-col gap-1.5 pb-2 border-b border-white/10 shrink-0';
@@ -1122,10 +1123,11 @@ export function ImageStudio() {
                 ? 'bg-primary/20 border-primary/50 text-primary'
                 : 'bg-white/5 hover:bg-white/10 border-white/15 hover:border-primary/40 text-white/70 hover:text-primary'
         }`;
-        recentBtn.title = 'Load one of your last 3 unique prompts (loaded only when opened)';
+        recentBtn.title = 'Load recent unique prompts (shows 3 initially, click Load more for older)';
         recentBtn.textContent = '🕘 Recent Prompt';
         recentBtn.onclick = () => {
             recentPromptsOpen = !recentPromptsOpen;
+            if (recentPromptsOpen) recentPromptsLimit = DEFAULT_VISIBLE_PROMPTS;
             renderRecentPromptsPanel();
             renderElementsBar();
         };
@@ -1134,14 +1136,16 @@ export function ImageStudio() {
 
     function renderRecentPromptsPanel() {
         if (!recentPromptsOpen) {
-            // Unload DOM nodes when closed so older prompts never stay in memory unnecessarily
+            // Unload DOM nodes & reset limit when closed so older prompts never stay in memory
+            recentPromptsLimit = DEFAULT_VISIBLE_PROMPTS;
             recentPromptsPanel.innerHTML = '';
             recentPromptsPanel.classList.add('hidden');
             recentPromptsPanel.classList.remove('flex');
             return;
         }
 
-        const prompts = getRecentPrompts(3);
+        const page = getRecentPromptsPage({ offset: 0, limit: recentPromptsLimit });
+        const prompts = page.items;
         recentPromptsPanel.classList.remove('hidden');
         recentPromptsPanel.classList.add('flex');
         recentPromptsPanel.innerHTML = '';
@@ -1149,9 +1153,9 @@ export function ImageStudio() {
         const headerRow = document.createElement('div');
         headerRow.className = 'flex items-center justify-between gap-2';
         headerRow.innerHTML = `
-            <span class="text-[10px] font-black uppercase tracking-wider text-white/45">Last 3 Unique Prompts</span>
+            <span class="text-[10px] font-black uppercase tracking-wider text-white/45">Recent Unique Prompts${page.total ? ` (${prompts.length} of ${page.total})` : ''}</span>
             <div class="flex items-center gap-1.5">
-                ${prompts.length ? '<button id="df-recent-clear" type="button" class="text-[10px] font-bold text-white/45 hover:text-red-300 px-1.5 py-0.5 rounded-lg">Clear</button>' : ''}
+                ${page.total ? '<button id="df-recent-clear" type="button" class="text-[10px] font-bold text-white/45 hover:text-red-300 px-1.5 py-0.5 rounded-lg">Clear</button>' : ''}
                 <button id="df-recent-close" type="button" class="text-[10px] font-bold text-white/45 hover:text-white px-1.5 py-0.5 rounded-lg">✕</button>
             </div>
         `;
@@ -1162,6 +1166,7 @@ export function ImageStudio() {
         };
         headerRow.querySelector('#df-recent-clear')?.addEventListener('click', () => {
             clearRecentPrompts();
+            recentPromptsLimit = DEFAULT_VISIBLE_PROMPTS;
             renderRecentPromptsPanel();
         });
         recentPromptsPanel.appendChild(headerRow);
@@ -1174,6 +1179,8 @@ export function ImageStudio() {
             return;
         }
 
+        const listWrap = document.createElement('div');
+        listWrap.className = 'flex flex-col gap-1.5 max-h-48 overflow-y-auto overscroll-contain custom-scrollbar';
         prompts.forEach((pText, idx) => {
             const row = document.createElement('button');
             row.type = 'button';
@@ -1192,8 +1199,23 @@ export function ImageStudio() {
                 schedulePersist();
                 textarea.focus();
             };
-            recentPromptsPanel.appendChild(row);
+            listWrap.appendChild(row);
         });
+        recentPromptsPanel.appendChild(listWrap);
+
+        if (page.hasMore) {
+            const remaining = page.total - prompts.length;
+            const loadMoreBtn = document.createElement('button');
+            loadMoreBtn.id = 'df-recent-load-more';
+            loadMoreBtn.type = 'button';
+            loadMoreBtn.className = 'w-full py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] font-bold text-white/75 hover:text-primary transition-all';
+            loadMoreBtn.textContent = `Load more (+${Math.min(DEFAULT_VISIBLE_PROMPTS, remaining)} older prompt${remaining === 1 ? '' : 's'} · ${remaining} left)`;
+            loadMoreBtn.onclick = () => {
+                recentPromptsLimit += DEFAULT_VISIBLE_PROMPTS;
+                renderRecentPromptsPanel();
+            };
+            recentPromptsPanel.appendChild(loadMoreBtn);
+        }
     }
 
     function renderCompareDrawer() {
@@ -1381,10 +1403,15 @@ export function ImageStudio() {
         state.referenceImages.forEach((ref, idx) => {
             const chip = document.createElement('div');
             const isHosted = isHttpUrl(ref.url);
-            chip.className = `relative group/ref w-12 h-12 rounded-xl overflow-hidden border transition-all ${state.useReferences ? 'border-primary/70' : 'border-white/15 opacity-45'}`;
+            const isLowRes = Boolean(ref.isLowResThumb);
+            chip.className = `relative group/ref w-12 h-12 rounded-xl overflow-hidden border transition-all ${
+                isLowRes
+                    ? 'border-amber-400/80'
+                    : (state.useReferences ? 'border-primary/70' : 'border-white/15 opacity-45')
+            }`;
             chip.innerHTML = `
-                <img src="${escapeHtml(ref.thumbnail || ref.url)}" class="w-full h-full object-cover" title="${escapeHtml(isHosted ? `${ref.name || 'Reference'} (${ref.url})` : (ref.name || 'Reference image'))}">
-                ${isHosted ? '<span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/75 text-[8px] leading-tight text-white" title="Using hosted server URL (low RAM)">🔗</span>' : ''}
+                <img src="${escapeHtml(ref.thumbnail || ref.url)}" class="w-full h-full object-cover" title="${escapeHtml(isLowRes ? 'Low-res legacy thumbnail — re-upload original for exact character identity' : (isHosted ? `${ref.name || 'Reference'} (${ref.url})` : (ref.name || 'Reference image')))}">
+                ${isLowRes ? '<span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-amber-500/90 text-black text-[8px] font-black leading-tight" title="Low-res legacy thumbnail — re-upload original for exact identity">⚠</span>' : (isHosted ? '<span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/75 text-[8px] leading-tight text-white" title="Using hosted server URL (full resolution, low RAM)">🔗</span>' : '')}
                 <button type="button" class="remove-ref absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] font-black flex items-center justify-center opacity-0 group-hover/ref:opacity-100 hover:bg-red-500 transition-all">✕</button>
             `;
             chip.querySelector('.remove-ref').onclick = () => {
@@ -2127,7 +2154,7 @@ export function ImageStudio() {
                 }
                 finalRefs = [{
                     url: uploadedUrl,
-                    thumbnail: merged.dataUrl,
+                    thumbnail: isHttpUrl(uploadedUrl) ? uploadedUrl : merged.dataUrl,
                     name: merged.filename,
                 }];
             } catch (mergeErr) {
@@ -2138,10 +2165,47 @@ export function ImageStudio() {
             }
         }
 
+        // 3. Ensure full-resolution data URL references are uploaded to hosted URLs on Muapi/WaveSpeed
+        // so the API gets full fidelity AND gallery metadata persists the exact reusable server URL!
+        if ((provider === 'muapi' || provider === 'wavespeed') && getProviderApiKey(provider)) {
+            const needsUpload = finalRefs.some((r) => isDataUrl(r?.url) && !r?.isLowResThumb);
+            if (needsUpload) {
+                const prevHtml = generateBtn.innerHTML;
+                generateBtn.disabled = true;
+                generateBtn.innerHTML = '<span>↑ Uploading full-res ref...</span>';
+                try {
+                    const upgraded = [];
+                    for (const ref of finalRefs) {
+                        if (isDataUrl(ref?.url) && !ref?.isLowResThumb) {
+                            try {
+                                const blobResp = await fetch(ref.url);
+                                const blob = await blobResp.blob();
+                                const file = new File([blob], ref.name || 'reference.png', { type: blob.type || 'image/png' });
+                                const hostedUrl = await uploadFileForProvider(provider, file);
+                                if (isHttpUrl(hostedUrl)) {
+                                    upgraded.push({ url: hostedUrl, thumbnail: hostedUrl, name: ref.name || 'Reference' });
+                                    continue;
+                                }
+                            } catch (upErr) {
+                                console.warn('[ImageStudio] Deferred ref upload failed:', upErr?.message || upErr);
+                            }
+                        }
+                        upgraded.push(ref);
+                    }
+                    finalRefs = upgraded;
+                } finally {
+                    generateBtn.disabled = false;
+                    generateBtn.innerHTML = prevHtml;
+                }
+            }
+        }
+
         const providerMeta = getProviderMeta(provider);
         const count = overrideParams ? 1 : state.batchCount;
-        const effectiveLora = state.lora || elResolved.lora || undefined;
-        const effectiveLoraWeight = state.lora ? state.loraWeight : (elResolved.loraWeight ?? state.loraWeight);
+        const effectiveLora = (overrideParams?.lora !== undefined ? overrideParams.lora : state.lora) || elResolved.lora || undefined;
+        const effectiveLoraWeight = overrideParams?.loraWeight !== undefined
+            ? overrideParams.loraWeight
+            : (state.lora ? state.loraWeight : (elResolved.loraWeight ?? state.loraWeight));
         const effectiveMode = finalRefs.length > 0 && (mode === 'i2i' || modelObj?.supportsBoth) ? 'i2i' : mode;
 
         const effectiveCamera = overrideParams?.cameraSettings ?? {
