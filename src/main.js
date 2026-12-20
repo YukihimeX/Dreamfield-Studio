@@ -4,6 +4,9 @@ import { ImageStudio } from './components/ImageStudio.js';
 import { VideoStudio } from './components/VideoStudio.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { handleWebOAuthRedirect } from './lib/accountAuth.js';
+import { initTheme } from './lib/themeService.js';
+
+initTheme();
 
 const app = document.querySelector('#app');
 let contentArea;
