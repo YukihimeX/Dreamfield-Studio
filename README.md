@@ -4,9 +4,14 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.5`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.6`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.6`
+- **Reliable Mobile APK Auto-Download (`@capacitor/filesystem` Native Saver)**: Uses native `Filesystem.downloadFile` (zero CORS, zero base64 RAM bloat) with runtime permission checks, smart `EXTERNAL_STORAGE` → `DOCUMENTS` → `DATA` target fallback, and `CapacitorHttp` byte-fetch fallback so checked auto-downloads reliably save to your chosen folder (`Pictures`, `Download`, or `Documents`).
+- **Scrollable Create Box & Reference Media Trays**: Bounded vertical scrolling (`max-h-[48dvh] md:max-h-[60dvh]`) in **Image Studio** and **Video Studio** keeps the **Generate** button always visible above the bottom navigation tabs when attaching multiple reference images.
+- **Dedicated Mobile Release Workflow (`release-mobile.yml`)**: Builds Android `.apk` and iOS `.ipa` directly from `Mobile` with `@capacitor/filesystem@6` bundled.
 
 ### ✨ Highlights in `v2.3.5`
 - **Multi-Image Merge Toggle (`≤5000×5000px` JPG) in Image & Video Studios**: Explicit checkbox toggle (`Merge N→1 JPG (≤5000px)`) in **Image Studio** and **Video Studio (Ref2V)** combines multiple input images into a single zero-crop, size-normalized JPEG (strictly capped at `5000 × 5000 px`) before sending to the API.

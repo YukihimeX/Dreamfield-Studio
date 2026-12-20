@@ -1,5 +1,19 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.6
+
+### 📲 Mobile Auto-Download Fix & Scrollable Create Box
+- **Fixed Mobile APK Automatic Download (`src/lib/autoSaveService.js`)**:
+  - Switched Capacitor native auto-saving to check/request `publicStorage` permissions and prefer native **`Filesystem.downloadFile()`** (zero WebView CORS errors, zero base64 RAM overhead for large images and videos).
+  - Mapped `Download/` and `Pictures/` folders to **`EXTERNAL_STORAGE`** first, with automatic fallback to **`DOCUMENTS`** and **`DATA`** when Android Scoped Storage restricts direct writes.
+  - Added **`CapacitorHttp`** fallback before WebView `fetch` for `writeFile()`, plus explicit `saveError` reporting instead of silently swallowing failures.
+- **Scrollable Create Box & Reference Trays (`src/components/ImageStudio.js`, `src/components/VideoStudio.js`)**:
+  - Added bounded vertical scrolling (`max-h-[48dvh] md:max-h-[60dvh]`) to the composer cards and `max-h-28` scrolling to reference image/media trays so the **Generate** button never gets pushed below the bottom navigation tabs.
+- **Dedicated Mobile Release Pipeline (`.github/workflows/release-mobile.yml`)**:
+  - Bundles `@capacitor/filesystem@6` into both Android `.apk` and iOS `.ipa` builds and always builds after `Mobile` is merged and pushed.
+
+---
+
 ## v2.3.5
 
 ### 🧩 Multi-Image Merge Toggle (`≤5000×5000px`) & Mobile Fixes

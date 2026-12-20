@@ -619,3 +619,65 @@ test('syncMuapiModels surfaces actionable CORS error instead of raw Failed to fe
         else globalThis.localStorage = prevLS;
     }
 });
+
+test('autoSaveService resolves Capacitor EXTERNAL_STORAGE/DOCUMENTS targets and downloads natively', async () => {
+    const { resolveCapacitorSaveTargets, autoSaveAndSync } = await import('../src/lib/autoSaveService.js');
+    const picTargets = resolveCapacitorSaveTargets('Pictures/Dreamfield-Studio', 'test.png');
+    assert.equal(picTargets[0].directory, 'EXTERNAL_STORAGE');
+    assert.equal(picTargets[0].path, 'Pictures/Dreamfield-Studio/test.png');
+    assert.equal(picTargets[1].directory, 'DOCUMENTS');
+    assert.equal(picTargets[1].path, 'Pictures/Dreamfield-Studio/test.png');
+    assert.equal(picTargets[2].directory, 'DATA');
+
+    const docTargets = resolveCapacitorSaveTargets('Documents/MyArt', 'shot.png');
+    assert.equal(docTargets[0].directory, 'DOCUMENTS');
+    assert.equal(docTargets[0].path, 'MyArt/shot.png');
+
+    const prevWin = globalThis.window;
+    const prevLS = globalThis.localStorage;
+    const store = new Map([
+        ['dreamfield_web_auto_download', 'true'],
+        ['dreamfield_custom_local_folder', 'Download/Dreamfield-Studio'],
+    ]);
+    const calls = [];
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    globalThis.window = {
+        Capacitor: {
+            isNativePlatform: () => true,
+            Plugins: {
+                Filesystem: {
+                    checkPermissions: async () => ({ publicStorage: 'granted' }),
+                    downloadFile: async (opts) => {
+                        calls.push(opts);
+                        if (opts.directory === 'EXTERNAL_STORAGE') {
+                            throw new Error('EACCES: scoped storage');
+                        }
+                        return { path: `/storage/emulated/0/Documents/${opts.path}` };
+                    },
+                },
+            },
+        },
+    };
+    try {
+        const res = await autoSaveAndSync({
+            url: 'https://cdn.example.com/out.png',
+            mediaType: 'image',
+            metadata: { id: 'abc12345' },
+        });
+        assert.equal(calls.length, 2);
+        assert.equal(calls[0].directory, 'EXTERNAL_STORAGE');
+        assert.equal(calls[1].directory, 'DOCUMENTS');
+        assert.match(res.localPath, /^Documents\/Download\/Dreamfield-Studio\//);
+        assert.equal(res.saveError, '');
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
+

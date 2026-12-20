@@ -102,36 +102,134 @@ async function saveToWebDirectory(url, filename) {
     return `${webDirectoryHandle.name}/${filename}`;
 }
 
+export function resolveCapacitorSaveTargets(customFolder, filename) {
+    const cleanFolder = String(customFolder || 'Pictures/Dreamfield-Studio')
+        .replace(/\\+/g, '/')
+        .replace(/\.\./g, '')
+        .replace(/^\/+|\/+$/g, '')
+        .trim() || 'Pictures/Dreamfield-Studio';
+    const targetPath = `${cleanFolder}/${filename}`;
+    const targets = [];
+    if (/^(download|downloads|pictures|dcim|movies)\//i.test(cleanFolder)) {
+        targets.push({ directory: 'EXTERNAL_STORAGE', path: targetPath, label: targetPath });
+    }
+    const docRel = cleanFolder.replace(/^documents\//i, '');
+    targets.push({ directory: 'DOCUMENTS', path: `${docRel}/${filename}`, label: `Documents/${docRel}/${filename}` });
+    targets.push({ directory: 'DATA', path: targetPath, label: `AppData/${targetPath}` });
+    return targets;
+}
+
+async function ensureCapacitorFsPermission(fsPlugin) {
+    try {
+        if (typeof fsPlugin.checkPermissions === 'function') {
+            const status = await fsPlugin.checkPermissions();
+            if (status?.publicStorage === 'granted') return true;
+        }
+        if (typeof fsPlugin.requestPermissions === 'function') {
+            const req = await fsPlugin.requestPermissions();
+            return req?.publicStorage === 'granted';
+        }
+    } catch (_) { /* Android 11+ scoped storage handles Documents without legacy permission */ }
+    return false;
+}
+
+function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+}
+
+async function fetchMediaAsBase64(url) {
+    if (String(url).startsWith('data:')) {
+        const idx = url.indexOf(',');
+        return idx >= 0 ? url.slice(idx + 1) : url;
+    }
+    // 1. Prefer native CapacitorHttp (bypasses WebView CORS on CDN URLs)
+    const capHttp = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.CapacitorHttp : null;
+    if (capHttp && typeof capHttp.get === 'function') {
+        try {
+            const res = await capHttp.get({ url, responseType: 'arraybuffer' });
+            if (res && res.status >= 200 && res.status < 300 && res.data) {
+                if (typeof res.data === 'string') return res.data;
+                return arrayBufferToBase64(res.data);
+            }
+        } catch (_) { /* fall through to fetch */ }
+    }
+    // 2. Fallback to standard fetch + FileReader
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching media`);
+    const blob = await resp.blob();
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            const res = String(reader.result || '');
+            const idx = res.indexOf(',');
+            resolve(idx >= 0 ? res.slice(idx + 1) : res);
+        };
+        reader.onerror = () => reject(reader.error || new Error('FileReader failed'));
+        reader.readAsDataURL(blob);
+    });
+}
+
 async function trySaveToCapacitorFilesystem(url, mediaType, filename) {
     const fsPlugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
-    if (!fsPlugin || typeof fsPlugin.writeFile !== 'function') return '';
-    try {
-        const resp = await fetch(url);
-        if (!resp.ok) return '';
-        const blob = await resp.blob();
-        const base64Data = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                const res = String(reader.result || '');
-                const idx = res.indexOf(',');
-                resolve(idx >= 0 ? res.slice(idx + 1) : res);
-            };
-            reader.onerror = () => reject(reader.error || new Error('FileReader failed'));
-            reader.readAsDataURL(blob);
-        });
-        const customFolder = getCustomLocalFolder();
-        const targetPath = `${customFolder}/${filename}`;
-        await fsPlugin.writeFile({
-            path: targetPath,
-            data: base64Data,
-            directory: 'DOCUMENTS',
-            recursive: true,
-        });
-        return `Documents/${targetPath}`;
-    } catch (err) {
-        console.warn('[AutoSave] Capacitor Filesystem save skipped:', err?.message || err);
-        return '';
+    if (!fsPlugin || (typeof fsPlugin.writeFile !== 'function' && typeof fsPlugin.downloadFile !== 'function')) {
+        return { localPath: '', error: 'Capacitor Filesystem plugin unavailable.' };
     }
+
+    await ensureCapacitorFsPermission(fsPlugin);
+
+    const targets = resolveCapacitorSaveTargets(getCustomLocalFolder(), filename);
+    const isDataUrl = String(url).startsWith('data:');
+    let lastError = '';
+
+    // Fast path for http(s) URLs: native downloadFile (zero CORS, zero base64 RAM overhead)
+    if (!isDataUrl && typeof fsPlugin.downloadFile === 'function') {
+        for (const t of targets) {
+            try {
+                const res = await fsPlugin.downloadFile({
+                    url,
+                    path: t.path,
+                    directory: t.directory,
+                    recursive: true,
+                });
+                if (res?.path) return { localPath: t.label, error: '' };
+            } catch (err) {
+                lastError = err?.message || String(err);
+            }
+        }
+    }
+
+    // Fallback path: fetch bytes (CapacitorHttp -> fetch -> data URL) and writeFile
+    if (typeof fsPlugin.writeFile === 'function') {
+        try {
+            const base64Data = await fetchMediaAsBase64(url);
+            for (const t of targets) {
+                try {
+                    await fsPlugin.writeFile({
+                        path: t.path,
+                        data: base64Data,
+                        directory: t.directory,
+                        recursive: true,
+                    });
+                    return { localPath: t.label, error: '' };
+                } catch (err) {
+                    lastError = err?.message || String(err);
+                }
+            }
+        } catch (err) {
+            lastError = err?.message || String(err);
+        }
+    }
+
+    if (lastError) {
+        console.warn('[AutoSave] Capacitor Filesystem save failed:', lastError);
+    }
+    return { localPath: '', error: lastError };
 }
 
 async function triggerSafeBlobDownload(url, filename) {
@@ -207,15 +305,24 @@ export async function autoSaveAndSync({ url, mediaType = 'image', metadata = {} 
             result.saveError = err.message;
         }
     } else if (isCapacitorNative()) {
-        const ext = mediaType === 'video' ? 'mp4' : 'png';
-        const filename = `dreamfield_${Date.now()}_${String(metadata.id || '').slice(0, 8)}.${ext}`;
-        const capSaved = await trySaveToCapacitorFilesystem(url, mediaType, filename);
-        if (capSaved) result.localPath = capSaved;
-        else if (getWebAutoDownload()) await triggerSafeBlobDownload(url, filename);
+        if (getWebAutoDownload()) {
+            const ext = mediaType === 'video' ? 'mp4' : 'png';
+            const filename = `dreamfield_${Date.now()}_${String(metadata.id || '').slice(0, 8)}.${ext}`;
+            const capSaved = await trySaveToCapacitorFilesystem(url, mediaType, filename);
+            if (capSaved.localPath) {
+                result.localPath = capSaved.localPath;
+            } else {
+                if (capSaved.error) result.saveError = capSaved.error;
+                await triggerSafeBlobDownload(url, filename);
+            }
+        }
     } else if (getWebAutoDownload()) {
         const ext = mediaType === 'video' ? 'mp4' : 'png';
         const filename = `dreamfield-${metadata.id || Date.now()}.${ext}`;
-        await triggerSafeBlobDownload(url, filename);
+        const ok = await triggerSafeBlobDownload(url, filename);
+        if (!ok) {
+            result.saveError = 'Browser blocked automatic download (CORS). Image is safely saved in your Gallery.';
+        }
     }
 
     // ── Cloud Storage Auto-Sync (Electron OR Mobile Browser!) ─────────────────
