@@ -41,6 +41,12 @@ import { openGalleryLightbox } from './GalleryLightbox.js';
 import { openElementModal } from './ElementModal.js';
 import { getSavedElements, resolveElementsInPrompt } from '../lib/elementsStore.js';
 import { mergeReferenceImagesToJpeg } from '../lib/imageMerger.js';
+import {
+    isHttpUrl,
+    parseReferenceUrls,
+    extractExactReferenceImages,
+    deriveRefNameFromUrl,
+} from '../lib/referenceUtils.js';
 import { expandPromptMatrix, buildCompareJobs } from '../lib/promptMatrix.js';
 import {
     estimateGenerationCost,
@@ -676,9 +682,71 @@ export function ImageStudio() {
         }
     };
 
-    inputRow.appendChild(addRefBtn);
+    const refBtnCol = document.createElement('div');
+    refBtnCol.className = 'flex flex-col gap-1 shrink-0';
+    refBtnCol.appendChild(addRefBtn);
+
+    const addRefUrlBtn = document.createElement('button');
+    addRefUrlBtn.type = 'button';
+    addRefUrlBtn.id = 'df-add-ref-url-btn';
+    addRefUrlBtn.className = 'w-10 h-6 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 hover:border-primary/40 flex items-center justify-center text-[10px] font-bold text-white/60 hover:text-primary transition-all';
+    addRefUrlBtn.title = 'Add reference image(s) by URL (no local upload / saves RAM)';
+    addRefUrlBtn.textContent = '🔗';
+    refBtnCol.appendChild(addRefUrlBtn);
+
+    const refUrlBar = document.createElement('div');
+    refUrlBar.id = 'df-ref-url-bar';
+    refUrlBar.className = 'hidden items-center gap-2 pt-1.5 border-t border-white/10 shrink-0';
+    refUrlBar.innerHTML = `
+        <input id="df-ref-url-input" type="text" placeholder="Paste reference image URL(s) (https://...) — comma or space separated" class="flex-1 min-w-0 bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-[11px] text-white font-mono placeholder:text-white/35 focus:outline-none focus:border-primary/60">
+        <button id="df-ref-url-add" type="button" class="px-3 py-1.5 rounded-xl bg-primary text-black font-black text-[11px] hover:brightness-110 shrink-0">Add URL</button>
+        <button id="df-ref-url-close" type="button" class="px-2 py-1.5 rounded-xl bg-white/5 hover:bg-white/15 text-white/60 text-[11px] font-bold shrink-0">✕</button>
+    `;
+
+    const submitRefUrls = () => {
+        const input = refUrlBar.querySelector('#df-ref-url-input');
+        const urls = parseReferenceUrls(input?.value || '');
+        if (!urls.length) return;
+        const existing = new Set(state.referenceImages.map((r) => r.url));
+        for (const u of urls) {
+            if (!existing.has(u)) {
+                existing.add(u);
+                state.referenceImages.push({ url: u, thumbnail: u, name: deriveRefNameFromUrl(u, 'Ref URL') });
+            }
+        }
+        state.useReferences = true;
+        input.value = '';
+        refUrlBar.classList.add('hidden');
+        refUrlBar.classList.remove('flex');
+        syncComposerUI();
+        schedulePersist();
+    };
+
+    addRefUrlBtn.onclick = () => {
+        const hidden = refUrlBar.classList.contains('hidden');
+        refUrlBar.classList.toggle('hidden', !hidden);
+        refUrlBar.classList.toggle('flex', hidden);
+        if (hidden) refUrlBar.querySelector('#df-ref-url-input')?.focus();
+    };
+    refUrlBar.querySelector('#df-ref-url-add').onclick = submitRefUrls;
+    refUrlBar.querySelector('#df-ref-url-close').onclick = () => {
+        refUrlBar.classList.add('hidden');
+        refUrlBar.classList.remove('flex');
+    };
+    refUrlBar.querySelector('#df-ref-url-input').onkeydown = (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            submitRefUrls();
+        } else if (e.key === 'Escape') {
+            refUrlBar.classList.add('hidden');
+            refUrlBar.classList.remove('flex');
+        }
+    };
+
+    inputRow.appendChild(refBtnCol);
     inputRow.appendChild(textarea);
     composerCard.appendChild(inputRow);
+    composerCard.appendChild(refUrlBar);
 
     // Controls + Generate Row
     const controlsRow = document.createElement('div');
@@ -1190,9 +1258,11 @@ export function ImageStudio() {
         refTray.innerHTML = '';
         state.referenceImages.forEach((ref, idx) => {
             const chip = document.createElement('div');
+            const isHosted = isHttpUrl(ref.url);
             chip.className = `relative group/ref w-12 h-12 rounded-xl overflow-hidden border transition-all ${state.useReferences ? 'border-primary/70' : 'border-white/15 opacity-45'}`;
             chip.innerHTML = `
-                <img src="${escapeHtml(ref.thumbnail || ref.url)}" class="w-full h-full object-cover" title="${escapeHtml(ref.name || 'Reference image')}">
+                <img src="${escapeHtml(ref.thumbnail || ref.url)}" class="w-full h-full object-cover" title="${escapeHtml(isHosted ? `${ref.name || 'Reference'} (${ref.url})` : (ref.name || 'Reference image'))}">
+                ${isHosted ? '<span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/75 text-[8px] leading-tight text-white" title="Using hosted server URL (low RAM)">🔗</span>' : ''}
                 <button type="button" class="remove-ref absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[9px] font-black flex items-center justify-center opacity-0 group-hover/ref:opacity-100 hover:bg-red-500 transition-all">✕</button>
             `;
             chip.querySelector('.remove-ref').onclick = () => {
@@ -1871,19 +1941,9 @@ export function ImageStudio() {
                 ? expandPromptMatrix(elResolved.expandedPrompt)
                 : [elResolved.expandedPrompt]);
 
-        const overrideRefs = Array.isArray(overrideParams?.referenceImages) && overrideParams.referenceImages.length > 0
-            ? overrideParams.referenceImages
-            : (Array.isArray(overrideParams?.images_list) && overrideParams.images_list.length > 0
-                ? overrideParams.images_list
-                : []);
+        const exactOverrideRefs = overrideParams ? extractExactReferenceImages(overrideParams) : [];
         const baseRefs = overrideParams
-            ? (overrideRefs.length > 0
-                ? overrideRefs
-                : (state.useReferences && state.referenceImages.length > 0
-                    ? state.referenceImages
-                    : (mode === 'i2i' && (overrideParams.fileUrl || overrideParams.url)
-                        ? [{ url: overrideParams.fileUrl || overrideParams.url, thumbnail: overrideParams.fileUrl || overrideParams.url, name: 'variant-source' }]
-                        : [])))
+            ? exactOverrideRefs
             : (state.useReferences ? state.referenceImages : []);
 
         // Combine attached refs + any @ Element reference images (deduplicated)
@@ -2017,14 +2077,9 @@ export function ImageStudio() {
                 state.apertureId = item.cameraSettings.apertureId || '';
             }
             if (item.lora !== undefined) state.lora = item.lora;
-            if (Array.isArray(item.referenceImages) && item.referenceImages.length > 0) {
-                state.referenceImages = item.referenceImages.map((r) => ({
-                    url: r.url || r,
-                    thumbnail: r.thumbnail || r.url || r,
-                    name: r.name || 'Reference',
-                }));
-                state.useReferences = true;
-            }
+            const exactRefs = extractExactReferenceImages(item);
+            state.referenceImages = exactRefs;
+            state.useReferences = exactRefs.length > 0;
             const targetModel = getUnifiedImageModels().find((m) => m.provider === item.provider && m.id === item.model);
             if (targetModel) {
                 state.provider = targetModel.provider;

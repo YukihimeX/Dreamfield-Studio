@@ -4,9 +4,13 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.7`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.8`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.8`
+- **Hosted Reference Image URLs (`🔗`) for Zero-RAM Reuse & Exact Variants**: Both **Image Studio** and **Video Studio** now accept direct `http(s)` reference image URLs alongside file uploads. Gallery items automatically persist hosted server URLs (`imagesList` + `referenceImages`) without duplicating base64 thumbnails in RAM.
+- **Exact Parity on ⚡ Variant & Reuse Prompt & All Settings**: Clicking **Variant** or **Reuse Prompt & All Settings** now restores and sends the exact original reference image URL(s) used to generate that specific image — never substituting unrelated images from the composer.
 
 ### ✨ Highlights in `v2.3.7`
 - **Dark, Light (White) & System (Auto) Themes**: New **🎨 Appearance** tab in **Settings** lets you switch between **Dark Studio**, high-contrast **Light (White)** (`#f1f5f9` / `#ffffff` surfaces with crisp `#0f172a` slate text and WCAG-friendly `#0891b2` accents), and **System (Auto)** tracking your device's `prefers-color-scheme` live.
