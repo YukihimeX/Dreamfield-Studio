@@ -2,6 +2,7 @@ import { generateImageUnified, generateVideoUnified } from './providers/index.js
 import { getQueueConcurrency } from './providers/providerStore.js';
 import { saveGalleryItem, updateGalleryItem } from './galleryStore.js';
 import { autoSaveAndSync } from './autoSaveService.js';
+import { buildPersistedReferenceImages, isHttpUrl } from './referenceUtils.js';
 import { localAI } from './localInferenceClient.js';
 import { estimateGenerationCost, recordEstimatedSpend, fetchAllConfiguredBalances } from './balanceAndCost.js';
 
@@ -234,19 +235,8 @@ export class GenerationQueue {
                     ? `${res.id || job.id}_${idx + 1}`
                     : String(res.id || job.id);
 
-                const safeRefs = Array.isArray(p.referenceImages)
-                    ? p.referenceImages.map((r) => {
-                        const rawUrl = String(r?.url || (typeof r === 'string' ? r : ''));
-                        const rawThumb = String(r?.thumbnail || '');
-                        const safeThumb = rawThumb.startsWith('data:') && rawThumb.length > 60_000 ? '' : rawThumb;
-                        const safeUrl = rawUrl.startsWith('data:') && rawUrl.length > 200_000 ? safeThumb : rawUrl;
-                        return {
-                            url: safeUrl,
-                            thumbnail: safeThumb,
-                            name: r?.name || '',
-                        };
-                    }).filter((r) => r.url || r.thumbnail)
-                    : [];
+                const safeRefs = buildPersistedReferenceImages(p.referenceImages, p.images_list);
+                const hostedImagesList = safeRefs.map((r) => r.url).filter(isHttpUrl);
 
                 const metadata = {
                     id: entryId,
@@ -271,6 +261,7 @@ export class GenerationQueue {
                     lora: p.lora || '',
                     loraWeight: p.lora_weight ?? 1.0,
                     referenceImages: safeRefs,
+                    imagesList: hostedImagesList,
                     timestamp: new Date().toISOString(),
                     durationMs: Date.now() - job.startedAt,
                 };

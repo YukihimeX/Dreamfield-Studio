@@ -28,6 +28,11 @@ import {
 import { renderAspectRatioIcon } from '../lib/aspectRatioIcons.js';
 import { generateThumbnail } from '../lib/uploadHistory.js';
 import { mergeReferenceImagesToJpeg } from '../lib/imageMerger.js';
+import {
+    parseReferenceUrls,
+    extractExactReferenceImages,
+    deriveRefNameFromUrl,
+} from '../lib/referenceUtils.js';
 import { downloadImage } from '../../packages/studio/src/utils/downloadImage.js';
 import { SettingsModal } from './SettingsModal.js';
 import { openGalleryLightbox } from './GalleryLightbox.js';
@@ -359,9 +364,31 @@ export function VideoStudio() {
     refAudBtn.title = 'Attach reference audio clip(s) (@audio1..@audio3)';
     refAudBtn.onclick = () => refAudiosInput.click();
 
+    const refUrlBtn = document.createElement('button');
+    refUrlBtn.type = 'button';
+    refUrlBtn.className = 'px-2.5 h-10 shrink-0 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-primary/40 text-[11px] font-bold text-white/75 hover:text-primary transition-all';
+    refUrlBtn.textContent = '🔗 URL';
+    refUrlBtn.title = 'Add reference image URL(s) directly (saves RAM)';
+    refUrlBtn.onclick = () => {
+        const raw = prompt('Paste reference image URL(s) (https://...), comma or space separated:');
+        const urls = parseReferenceUrls(raw || '');
+        if (!urls.length) return;
+        const existing = new Set(state.refImages.map((r) => r.url));
+        for (const u of urls) {
+            if (!existing.has(u) && state.refImages.length < 9) {
+                existing.add(u);
+                state.refImages.push({ url: u, thumbnail: u, name: deriveRefNameFromUrl(u, 'Ref URL') });
+            }
+        }
+        if (state.mode !== 'ref2v') switchVideoMode('ref2v');
+        syncUI();
+        schedulePersist();
+    };
+
     mediaBtnGroup.appendChild(startBtn);
     mediaBtnGroup.appendChild(endBtn);
     mediaBtnGroup.appendChild(refImgBtn);
+    mediaBtnGroup.appendChild(refUrlBtn);
     mediaBtnGroup.appendChild(refVidBtn);
     mediaBtnGroup.appendChild(refAudBtn);
 

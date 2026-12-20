@@ -713,4 +713,45 @@ test('themeService resolves dark, light, and system themes and persists preferen
     }
 });
 
+test('referenceUtils parses URLs, prefers hosted URLs over base64 for persistence, and extracts exact refs', async () => {
+    const {
+        isHttpUrl,
+        parseReferenceUrls,
+        buildPersistedReferenceImages,
+        extractExactReferenceImages,
+    } = await import('../src/lib/referenceUtils.js');
+
+    assert.equal(isHttpUrl('https://cdn.example.com/a.png'), true);
+    assert.equal(isHttpUrl('data:image/png;base64,abc'), false);
+
+    const parsed = parseReferenceUrls('https://cdn.example.com/1.png, https://cdn.example.com/2.jpg\nhttps://cdn.example.com/1.png not-a-url');
+    assert.deepEqual(parsed, ['https://cdn.example.com/1.png', 'https://cdn.example.com/2.jpg']);
+
+    const hugeDataUrl = `data:image/png;base64,${'A'.repeat(250_000)}`;
+    const persisted = buildPersistedReferenceImages(
+        [
+            { url: hugeDataUrl, thumbnail: 'data:image/jpeg;base64,small', name: 'first.png' },
+            { url: 'https://cdn.example.com/ref2.jpg', thumbnail: 'data:image/jpeg;base64,dup', name: 'second.jpg' },
+        ],
+        [
+            'https://cdn.example.com/uploaded1.png',
+            'https://cdn.example.com/ref2.jpg',
+        ]
+    );
+    assert.equal(persisted.length, 2);
+    assert.equal(persisted[0].url, 'https://cdn.example.com/uploaded1.png');
+    assert.equal(persisted[0].thumbnail, 'https://cdn.example.com/uploaded1.png');
+    assert.equal(persisted[1].url, 'https://cdn.example.com/ref2.jpg');
+    assert.equal(persisted[1].thumbnail, 'https://cdn.example.com/ref2.jpg');
+
+    const extracted = extractExactReferenceImages({
+        referenceImages: [],
+        imagesList: ['https://cdn.example.com/uploaded1.png', 'https://cdn.example.com/ref2.jpg'],
+    });
+    assert.equal(extracted.length, 2);
+    assert.equal(extracted[0].url, 'https://cdn.example.com/uploaded1.png');
+    assert.equal(extracted[1].url, 'https://cdn.example.com/ref2.jpg');
+});
+
+
 

@@ -1,5 +1,19 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.8
+
+### 🔗 Hosted Reference Image URLs & Exact Variant / Reuse Parity
+- **URL Input for Reference Images (`src/lib/referenceUtils.js`, `ImageStudio.js`, `VideoStudio.js`)**:
+  - Added a **🔗 URL** button and inline URL bar in **Image Studio** (and **🔗 URL** button in **Video Studio**) so you can paste one or more `https://` reference image URLs directly without uploading local files or consuming extra RAM.
+  - Added a subtle `🔗` badge on reference chips backed by hosted server URLs.
+- **RAM-Safe Persistence of Exact Server Reference URLs (`src/lib/generationQueue.js`)**:
+  - Persists hosted `imagesList` URLs and lightweight `referenceImages` on every gallery item, preferring server URLs over duplicate base64 thumbnails.
+- **Exact Restoration on ⚡ Variant & Reuse Prompt & All Settings**:
+  - **Reuse Prompt & All Settings** now restores the exact prompt, settings, and exact reference image URL(s) that generated that image (clearing stale unrelated references).
+  - **⚡ Variant** now sends the exact original reference image URL(s) saved with that gallery item instead of substituting unrelated images from the composer.
+
+---
+
 ## v2.3.7
 
 ### 🎨 Light (White) & System Themes + Variant Fix
