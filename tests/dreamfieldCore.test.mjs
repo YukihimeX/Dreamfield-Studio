@@ -714,12 +714,15 @@ test('referenceUtils parses URLs, prefers hosted URLs over base64 for persistenc
     assert.equal(extracted[1].url, 'https://cdn.example.com/ref2.jpg');
 });
 
-test('recentPrompts saves only the last 3 unique prompts newest-first and clears cleanly', async () => {
+test('recentPrompts saves up to 50 unique prompts, paginates 3 at a time, and exports/imports with backup', async () => {
     const {
         getRecentPrompts,
+        getRecentPromptsPage,
         saveRecentPrompt,
+        mergeRecentPrompts,
         clearRecentPrompts,
     } = await import('../src/lib/recentPrompts.js');
+    const { exportSettingsBackup, importSettingsBackup } = await import('../src/lib/providers/providerStore.js');
     const prevLS = globalThis.localStorage;
     const store = new Map();
     globalThis.localStorage = {
@@ -733,18 +736,53 @@ test('recentPrompts saves only the last 3 unique prompts newest-first and clears
         saveRecentPrompt('Second prompt');
         saveRecentPrompt('Third prompt');
         saveRecentPrompt('second PROMPT'); // case-insensitive duplicate moves to front
-        assert.deepEqual(getRecentPrompts(), ['second PROMPT', 'Third prompt', 'First prompt']);
+        assert.deepEqual(getRecentPrompts(3), ['second PROMPT', 'Third prompt', 'First prompt']);
 
-        saveRecentPrompt('Fourth prompt'); // drops oldest
-        assert.deepEqual(getRecentPrompts(), ['Fourth prompt', 'second PROMPT', 'Third prompt']);
+        saveRecentPrompt('Fourth prompt'); // keeps older prompts for Load more
+        const p1 = getRecentPromptsPage({ offset: 0, limit: 3 });
+        assert.deepEqual(p1.items, ['Fourth prompt', 'second PROMPT', 'Third prompt']);
+        assert.equal(p1.total, 4);
+        assert.equal(p1.hasMore, true);
 
+        const p2 = getRecentPromptsPage({ offset: 3, limit: 3 });
+        assert.deepEqual(p2.items, ['First prompt']);
+        assert.equal(p2.hasMore, false);
+
+        // Export alongside API settings backup
+        const backupJson = exportSettingsBackup({ includeKeys: false });
+        const parsedBackup = JSON.parse(backupJson);
+        assert.deepEqual(parsedBackup.recentPrompts, ['Fourth prompt', 'second PROMPT', 'Third prompt', 'First prompt']);
+
+        // Clear and re-import via importSettingsBackup
         clearRecentPrompts();
-        assert.deepEqual(getRecentPrompts(), []);
+        saveRecentPrompt('Local new prompt');
+        importSettingsBackup(backupJson);
+        assert.deepEqual(
+            getRecentPrompts(10),
+            ['Fourth prompt', 'second PROMPT', 'Third prompt', 'First prompt', 'Local new prompt']
+        );
+
+        // Merge helper deduplicates cleanly
+        mergeRecentPrompts(['Imported prompt', 'THIRD prompt']);
+        assert.equal(getRecentPrompts(10)[0], 'Imported prompt');
     } finally {
         if (prevLS === undefined) delete globalThis.localStorage;
         else globalThis.localStorage = prevLS;
     }
 });
+
+test('referenceUtils flags legacy thumbnail-only fallbacks as isLowResThumb instead of pretending full-res', async () => {
+    const { buildPersistedReferenceImages } = await import('../src/lib/referenceUtils.js');
+    const hugeDataUrl = `data:image/png;base64,${'A'.repeat(250_000)}`;
+    const persisted = buildPersistedReferenceImages(
+        [{ url: hugeDataUrl, thumbnail: 'data:image/jpeg;base64,tinythumb', name: 'portrait.png' }],
+        []
+    );
+    assert.equal(persisted.length, 1);
+    assert.equal(persisted[0].url, 'data:image/jpeg;base64,tinythumb');
+    assert.equal(persisted[0].isLowResThumb, true);
+});
+
 
 
 

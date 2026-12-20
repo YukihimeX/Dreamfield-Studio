@@ -4,7 +4,7 @@
  * Most providers (e.g. WaveSpeedAI, Muapi) keep uploaded reference image URLs
  * on their CDN for a long time. Storing and reusing those hosted https:// URLs
  * avoids duplicating base64 image blobs in IndexedDB/RAM and ensures "Variant"
- * and "Reuse Prompt & All Settings" always use the exact original references.
+ * and "Reuse Prompt & All Settings" always use the exact full-resolution originals.
  */
 
 export function isHttpUrl(value) {
@@ -17,6 +17,10 @@ export function isHttpUrl(value) {
     } catch (_) {
         return false;
     }
+}
+
+export function isDataUrl(value) {
+    return typeof value === 'string' && value.trim().startsWith('data:');
 }
 
 /**
@@ -58,20 +62,23 @@ export function normalizeReferenceEntry(ref, fallbackName = 'Reference') {
         if (!url) return null;
         return {
             url,
-            thumbnail: isHttpUrl(url) ? url : url,
+            thumbnail: url,
             name: deriveRefNameFromUrl(url, fallbackName),
         };
     }
     if (!ref || typeof ref !== 'object') return null;
-    const url = String(ref.url || ref.thumbnail || '').trim();
+    const rawUrl = String(ref.url || '').trim();
+    const rawThumb = String(ref.thumbnail || '').trim();
+    const url = isHttpUrl(rawUrl)
+        ? rawUrl
+        : (isHttpUrl(rawThumb) ? rawThumb : (rawUrl || rawThumb));
     if (!url) return null;
-    const thumb = isHttpUrl(url)
-        ? url
-        : String(ref.thumbnail || url).trim();
+    const thumb = isHttpUrl(url) ? url : (rawThumb || url);
     return {
         url,
         thumbnail: thumb,
         name: String(ref.name || deriveRefNameFromUrl(url, fallbackName)),
+        ...(ref.isLowResThumb ? { isLowResThumb: true } : {}),
     };
 }
 
@@ -79,6 +86,11 @@ export function normalizeReferenceEntry(ref, fallbackName = 'Reference') {
  * Builds lightweight persisted reference metadata for Gallery items.
  * Always prefers hosted http(s) URLs (from referenceImages or imagesList) and strips
  * redundant base64 thumbnails whenever an http(s) URL is present.
+ *
+ * CRITICAL: Never silently substitute a tiny compressed thumbnail as the primary `url`
+ * for AI generation — doing so makes Variant/Reuse lose character identity!
+ * If no hosted URL exists and rawUrl is too large to persist inline, mark `isLowResThumb: true`
+ * so the UI can warn the user instead of silently sending a blurry thumbnail.
  */
 export function buildPersistedReferenceImages(referenceImages = [], imagesList = []) {
     const out = [];
@@ -107,13 +119,17 @@ export function buildPersistedReferenceImages(referenceImages = [], imagesList =
             continue;
         }
 
-        // No hosted URL available: keep compact data URL only if within RAM-safe limits
-        const safeThumb = rawThumb.startsWith('data:') && rawThumb.length > 60_000 ? '' : rawThumb;
-        const safeUrl = rawUrl.startsWith('data:') && rawUrl.length > 200_000 ? safeThumb : rawUrl;
-        const finalUrl = safeUrl || safeThumb;
-        if (finalUrl && !seen.has(finalUrl)) {
-            seen.add(finalUrl);
-            out.push({ url: finalUrl, thumbnail: safeThumb || finalUrl, name });
+        // No hosted URL available: preserve compact full data URL if within limit.
+        // If rawUrl was stripped for RAM safety, mark the thumbnail explicitly so UI can warn user.
+        const safeThumb = isDataUrl(rawThumb) && rawThumb.length > 60_000 ? '' : rawThumb;
+        if (rawUrl && (!isDataUrl(rawUrl) || rawUrl.length <= 200_000)) {
+            if (!seen.has(rawUrl)) {
+                seen.add(rawUrl);
+                out.push({ url: rawUrl, thumbnail: safeThumb || rawUrl, name });
+            }
+        } else if (safeThumb && !seen.has(safeThumb)) {
+            seen.add(safeThumb);
+            out.push({ url: safeThumb, thumbnail: safeThumb, name, isLowResThumb: true });
         }
     }
 

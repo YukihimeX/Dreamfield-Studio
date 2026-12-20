@@ -170,6 +170,7 @@ export function setDefaultSafetyChecker(enabled) {
  */
 export function exportSettingsBackup({ includeKeys = false } = {}) {
     const elements = readJson('dreamfield_elements_v1', []);
+    const recentPrompts = readJson('dreamfield_recent_prompts', []);
     return JSON.stringify({
         app: 'Dreamfield-Studio',
         version: '2.3',
@@ -178,6 +179,7 @@ export function exportSettingsBackup({ includeKeys = false } = {}) {
         enableSafetyChecker: getDefaultSafetyChecker(),
         favoriteModels: Array.from(getFavoriteModelKeys()),
         elements: Array.isArray(elements) ? elements : [],
+        recentPrompts: Array.isArray(recentPrompts) ? recentPrompts.slice(0, 50) : [],
         customProviders: getCustomProviders().map((p) => (
             includeKeys ? p : { ...p, apiKey: '' }
         )),
@@ -204,6 +206,21 @@ export function importSettingsBackup(jsonString) {
         const byId = new Map((Array.isArray(existing) ? existing : []).map((e) => [e.id, e]));
         data.elements.forEach((el) => { if (el?.id && el?.handle) byId.set(el.id, el); });
         writeJson('dreamfield_elements_v1', Array.from(byId.values()));
+    }
+    if (Array.isArray(data.recentPrompts)) {
+        const existingPrompts = readJson('dreamfield_recent_prompts', []);
+        const seen = new Set();
+        const merged = [];
+        for (const raw of [...data.recentPrompts, ...(Array.isArray(existingPrompts) ? existingPrompts : [])]) {
+            const text = String(raw ?? '').trim();
+            if (!text) continue;
+            const key = text.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            merged.push(text);
+            if (merged.length >= 50) break;
+        }
+        writeJson('dreamfield_recent_prompts', merged);
     }
     if (Array.isArray(data.customProviders)) {
         data.customProviders.forEach((cp) => {

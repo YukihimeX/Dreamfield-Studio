@@ -1,11 +1,14 @@
 /**
- * Lightweight, lazily-loaded store for the last 3 unique prompts.
+ * Lightweight, lazily-loaded store for unique recent prompts.
  * Intentionally reads from localStorage ONLY when explicitly requested so
  * older prompts are never loaded into memory unnecessarily at startup.
+ *
+ * Shows 3 prompts initially; users can click "Load more" to view older ones.
  */
 
 export const RECENT_PROMPTS_STORAGE_KEY = 'dreamfield_recent_prompts';
-export const MAX_RECENT_PROMPTS = 3;
+export const DEFAULT_VISIBLE_PROMPTS = 3;
+export const MAX_RECENT_PROMPTS = 50;
 
 export function normalizeRecentPrompts(list, limit = MAX_RECENT_PROMPTS) {
     const cap = Math.max(1, Math.min(Number(limit) || MAX_RECENT_PROMPTS, MAX_RECENT_PROMPTS));
@@ -35,16 +38,38 @@ export function getRecentPrompts(limit = MAX_RECENT_PROMPTS) {
     }
 }
 
+export function getRecentPromptsPage({ offset = 0, limit = DEFAULT_VISIBLE_PROMPTS } = {}) {
+    const all = getRecentPrompts(MAX_RECENT_PROMPTS);
+    const start = Math.max(0, Number(offset) || 0);
+    const size = Math.max(1, Number(limit) || DEFAULT_VISIBLE_PROMPTS);
+    const items = all.slice(start, start + size);
+    return {
+        items,
+        total: all.length,
+        hasMore: start + items.length < all.length,
+    };
+}
+
 export function saveRecentPrompt(prompt, limit = MAX_RECENT_PROMPTS) {
     const text = String(prompt ?? '').trim();
     if (!text) return getRecentPrompts(limit);
-    const next = normalizeRecentPrompts([text, ...getRecentPrompts(limit)], limit);
+    const next = normalizeRecentPrompts([text, ...getRecentPrompts(MAX_RECENT_PROMPTS)], limit);
     if (typeof localStorage !== 'undefined') {
         try {
             localStorage.setItem(RECENT_PROMPTS_STORAGE_KEY, JSON.stringify(next));
         } catch (_) { /* ignore quota errors */ }
     }
     return next;
+}
+
+export function mergeRecentPrompts(importedList, limit = MAX_RECENT_PROMPTS) {
+    const merged = normalizeRecentPrompts([...(Array.isArray(importedList) ? importedList : []), ...getRecentPrompts(MAX_RECENT_PROMPTS)], limit);
+    if (typeof localStorage !== 'undefined') {
+        try {
+            localStorage.setItem(RECENT_PROMPTS_STORAGE_KEY, JSON.stringify(merged));
+        } catch (_) { /* ignore quota errors */ }
+    }
+    return merged;
 }
 
 export function clearRecentPrompts() {
