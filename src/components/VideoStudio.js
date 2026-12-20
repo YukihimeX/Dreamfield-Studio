@@ -27,6 +27,7 @@ import {
 } from '../lib/balanceAndCost.js';
 import { renderAspectRatioIcon } from '../lib/aspectRatioIcons.js';
 import { generateThumbnail } from '../lib/uploadHistory.js';
+import { mergeReferenceImagesToJpeg } from '../lib/imageMerger.js';
 import { downloadImage } from '../../packages/studio/src/utils/downloadImage.js';
 import { SettingsModal } from './SettingsModal.js';
 import { openGalleryLightbox } from './GalleryLightbox.js';
@@ -67,6 +68,7 @@ export function VideoStudio() {
         endFrame: saved.endFrame || null,
         // Ref2V Multi-Media inputs (not limited to Start/End frames!)
         refImages: Array.isArray(saved.refImages) ? saved.refImages : [], // [{ url, thumbnail, name }]
+        autoMergeRefImages: Boolean(saved.autoMergeRefImages),
         refVideos: Array.isArray(saved.refVideos) ? saved.refVideos : [], // [{ url, name }]
         refAudios: Array.isArray(saved.refAudios) ? saved.refAudios : [], // [{ url, name }]
         searchQuery: '',
@@ -101,6 +103,7 @@ export function VideoStudio() {
                 startFrame: state.startFrame,
                 endFrame: state.endFrame,
                 refImages: state.refImages.slice(0, 9),
+                autoMergeRefImages: state.autoMergeRefImages,
                 refVideos: state.refVideos.slice(0, 3),
                 refAudios: state.refAudios.slice(0, 3),
             });
@@ -587,6 +590,24 @@ export function VideoStudio() {
             frameTray.appendChild(chip);
         });
 
+        if (state.refImages.length >= 2) {
+            const mergeLabel = document.createElement('label');
+            mergeLabel.id = 'vgal-automerge-toggle';
+            mergeLabel.title = 'Merge multiple input images into 1 zero-crop JPEG (max 5000×5000 px) before sending to the API';
+            mergeLabel.className = `flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black border cursor-pointer transition-all select-none ${
+                state.autoMergeRefImages
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    : 'bg-white/5 border-white/15 text-white/65 hover:text-emerald-200 hover:border-emerald-400/35'
+            }`;
+            mergeLabel.innerHTML = `<input type="checkbox" ${state.autoMergeRefImages ? 'checked' : ''} class="w-3.5 h-3.5 accent-emerald-400"><span>Merge ${state.refImages.length}→1 JPG (≤5000px)</span>`;
+            mergeLabel.querySelector('input').onchange = (e) => {
+                state.autoMergeRefImages = Boolean(e.target.checked);
+                syncUI();
+                schedulePersist();
+            };
+            frameTray.appendChild(mergeLabel);
+        }
+
         const clearRefsBtn = document.createElement('button');
         clearRefsBtn.type = 'button';
         clearRefsBtn.className = 'text-[10px] font-bold text-white/40 hover:text-red-300 px-2 py-1 ml-auto';
@@ -894,7 +915,7 @@ export function VideoStudio() {
         renderList();
     };
 
-    function triggerGenerate(override = null) {
+    async function triggerGenerate(override = null) {
         const m = getSelectedModelObj();
         const provider = override?.provider || state.provider;
         if (provider !== 'local' && !getProviderMeta(provider).hasKey) {
@@ -903,9 +924,33 @@ export function VideoStudio() {
         }
         const prompt = (override ? override.prompt : state.prompt).trim();
         const isRef = state.mode === 'ref2v';
-        const refImgUrls = isRef ? state.refImages.map((r) => r.url).filter(Boolean) : [];
+        let refImgUrls = isRef ? state.refImages.map((r) => r.url).filter(Boolean) : [];
         const refVidUrls = isRef ? state.refVideos.map((v) => v.url).filter(Boolean) : [];
         const refAudUrls = isRef ? state.refAudios.map((a) => a.url).filter(Boolean) : [];
+
+        if (isRef && state.autoMergeRefImages && state.refImages.length >= 2) {
+            const prevHtml = generateBtn.innerHTML;
+            generateBtn.disabled = true;
+            generateBtn.innerHTML = `<span>🧩 Merging ${state.refImages.length}→1...</span>`;
+            try {
+                const merged = await mergeReferenceImagesToJpeg(state.refImages, { maxDimension: 5000, quality: 0.9 });
+                let uploadedUrl = merged.dataUrl;
+                if ((provider === 'muapi' || provider === 'wavespeed') && getProviderApiKey(provider)) {
+                    try {
+                        uploadedUrl = await uploadFileForProvider(provider, merged.file);
+                    } catch (upErr) {
+                        console.warn('[VideoStudio] Merged JPG upload fallback to data URL:', upErr.message);
+                    }
+                }
+                refImgUrls = [uploadedUrl];
+            } catch (mergeErr) {
+                console.warn('[VideoStudio] Auto-merge failed, falling back to separate images:', mergeErr.message);
+            } finally {
+                generateBtn.disabled = false;
+                generateBtn.innerHTML = prevHtml;
+            }
+        }
+
         const startUrl = override?.image_url || (!isRef ? state.startFrame?.url : refImgUrls[0]);
 
         if (!prompt && !startUrl && refImgUrls.length === 0 && refVidUrls.length === 0) {

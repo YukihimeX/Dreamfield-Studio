@@ -3,7 +3,7 @@
   "description": "Dreamfield-Studio — Desktop AI image, video, cinema and lip sync studio with multi-provider APIs, batch queue, local auto-save, and cloud sync",
   "homepage": "https://github.com/YukihimeX/Dreamfield-Studio",
   "private": true,
-  "version": "2.3.4",
+  "version": "2.3.5",
   "license": "MIT",
   "workspaces": [
     "packages/studio",

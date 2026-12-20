@@ -8,6 +8,7 @@ import { getMobileCloudConfig, uploadMobileCloud, syncMobileGalleryIndex } from 
 
 let webDirectoryHandle = null;
 const WEB_AUTO_DOWNLOAD_KEY = 'dreamfield_web_auto_download';
+const CUSTOM_LOCAL_FOLDER_KEY = 'dreamfield_custom_local_folder';
 
 export function isElectronStorageAvailable() {
     return typeof window !== 'undefined' && Boolean(window.dreamfield?.storage);
@@ -19,6 +20,38 @@ export function isElectronCloudAvailable() {
 
 export function isAnyCloudAvailable() {
     return true; // Works via Electron IPC on desktop AND mobileCloudSync on iOS/Android/Web
+}
+
+export function isCapacitorNative() {
+    return typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+}
+
+export function isMobileDevice() {
+    if (isCapacitorNative()) return true;
+    if (typeof navigator === 'undefined') return false;
+    return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
+}
+
+export function isDirectoryPickerSupported() {
+    return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function' && !isCapacitorNative();
+}
+
+export function getCustomLocalFolder() {
+    if (typeof localStorage === 'undefined') return 'Pictures/Dreamfield-Studio';
+    return localStorage.getItem(CUSTOM_LOCAL_FOLDER_KEY) || 'Pictures/Dreamfield-Studio';
+}
+
+export function setCustomLocalFolder(folderPath) {
+    const clean = String(folderPath || '')
+        .replace(/\\+/g, '/')
+        .replace(/\.\./g, '')
+        .replace(/^\/+|\/+$/g, '')
+        .trim();
+    const finalPath = clean || 'Pictures/Dreamfield-Studio';
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(CUSTOM_LOCAL_FOLDER_KEY, finalPath);
+    }
+    return finalPath;
 }
 
 export function getWebAutoDownload() {
@@ -35,12 +68,27 @@ export function getWebDirectoryName() {
     return webDirectoryHandle?.name || '';
 }
 
+/**
+ * Picks a session directory on Desktop Chromium browsers.
+ * Returns `{ cancelled: true, name: '' }` on user cancel, never throwing a raw AbortError popup.
+ * Throws a clear mobile-friendly error when Android WebView/APK blocks showDirectoryPicker.
+ */
 export async function pickWebDirectory() {
-    if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
-        throw new Error('Directory picker requires the Dreamfield-Studio desktop app or Chrome/Edge desktop.');
+    if (isCapacitorNative() || typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
+        throw new Error('Android/iOS apps and mobile WebViews do not support desktop folder pickers. Choose or type a Custom Local Folder above instead.');
     }
-    webDirectoryHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
-    return webDirectoryHandle.name;
+    try {
+        webDirectoryHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        return { cancelled: false, name: webDirectoryHandle.name };
+    } catch (err) {
+        if (err?.name === 'AbortError') {
+            if (isMobileDevice()) {
+                throw new Error('Android blocked the system folder picker. Select or type a Custom Local Folder above (e.g. Pictures/Dreamfield-Studio or Download/Dreamfield-Studio).');
+            }
+            return { cancelled: true, name: '' };
+        }
+        throw err;
+    }
 }
 
 async function saveToWebDirectory(url, filename) {
@@ -52,6 +100,38 @@ async function saveToWebDirectory(url, filename) {
     await writable.write(blob);
     await writable.close();
     return `${webDirectoryHandle.name}/${filename}`;
+}
+
+async function trySaveToCapacitorFilesystem(url, mediaType, filename) {
+    const fsPlugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
+    if (!fsPlugin || typeof fsPlugin.writeFile !== 'function') return '';
+    try {
+        const resp = await fetch(url);
+        if (!resp.ok) return '';
+        const blob = await resp.blob();
+        const base64Data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                const res = String(reader.result || '');
+                const idx = res.indexOf(',');
+                resolve(idx >= 0 ? res.slice(idx + 1) : res);
+            };
+            reader.onerror = () => reject(reader.error || new Error('FileReader failed'));
+            reader.readAsDataURL(blob);
+        });
+        const customFolder = getCustomLocalFolder();
+        const targetPath = `${customFolder}/${filename}`;
+        await fsPlugin.writeFile({
+            path: targetPath,
+            data: base64Data,
+            directory: 'DOCUMENTS',
+            recursive: true,
+        });
+        return `Documents/${targetPath}`;
+    } catch (err) {
+        console.warn('[AutoSave] Capacitor Filesystem save skipped:', err?.message || err);
+        return '';
+    }
 }
 
 async function triggerSafeBlobDownload(url, filename) {
@@ -126,6 +206,12 @@ export async function autoSaveAndSync({ url, mediaType = 'image', metadata = {} 
         } catch (err) {
             result.saveError = err.message;
         }
+    } else if (isCapacitorNative()) {
+        const ext = mediaType === 'video' ? 'mp4' : 'png';
+        const filename = `dreamfield_${Date.now()}_${String(metadata.id || '').slice(0, 8)}.${ext}`;
+        const capSaved = await trySaveToCapacitorFilesystem(url, mediaType, filename);
+        if (capSaved) result.localPath = capSaved;
+        else if (getWebAutoDownload()) await triggerSafeBlobDownload(url, filename);
     } else if (getWebAutoDownload()) {
         const ext = mediaType === 'video' ? 'mp4' : 'png';
         const filename = `dreamfield-${metadata.id || Date.now()}.${ext}`;

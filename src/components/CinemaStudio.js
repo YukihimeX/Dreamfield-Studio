@@ -27,10 +27,10 @@ export function CinemaStudio() {
     // 1. HERO SECTION (Empty State)
     // ==========================================
     const heroSection = document.createElement('div');
-    heroSection.className = 'flex flex-col items-center justify-center text-center px-4 animate-fade-in-up';
+    heroSection.className = 'w-full max-w-2xl mx-auto flex flex-col items-center justify-center text-center px-5 pb-48 md:pb-36 md:pr-28 animate-fade-in-up';
     heroSection.innerHTML = `
-        <div class="mb-4 text-xs font-bold text-white/40 tracking-[0.2em] uppercase">${t('cinema.tagline')}</div>
-        <h1 class="text-4xl md:text-6xl font-black text-transparent bg-clip-text bg-gradient-to-b from-white to-white/50 tracking-tight leading-tight mb-2">
+        <div class="mb-3 md:mb-4 text-[10px] md:text-xs font-bold text-white/40 tracking-[0.2em] uppercase">${t('cinema.tagline')}</div>
+        <h1 class="text-2xl sm:text-4xl md:text-6xl font-black text-transparent bg-clip-text bg-gradient-to-b from-white to-white/50 tracking-tight leading-tight mb-2 break-words">
             ${t('cinema.headline')}
         </h1>
     `;
@@ -40,16 +40,15 @@ export function CinemaStudio() {
     // 2. CAMERA CONTROLS OVERLAY
     // ==========================================
     const overlayBackdrop = document.createElement('div');
-    overlayBackdrop.className = 'fixed inset-0 bg-black/80 backdrop-blur-md z-40 opacity-0 pointer-events-none transition-opacity duration-300 flex items-center justify-center';
+    overlayBackdrop.className = 'fixed inset-0 bg-black/80 backdrop-blur-md z-[130] p-2 sm:p-4 opacity-0 pointer-events-none transition-opacity duration-300 flex items-center justify-center';
 
     const overlayContent = document.createElement('div');
-    // Reduced padding for mobile (p-4) and added max-height/overflow handling
-    overlayContent.className = 'w-full max-w-4xl bg-[#141414] border border-white/10 rounded-3xl p-4 md:p-8 shadow-2xl transform scale-95 transition-transform duration-300 flex flex-col max-h-[90vh]';
+    overlayContent.className = 'w-full max-w-4xl bg-[#141414] border border-white/10 rounded-2xl md:rounded-3xl p-4 md:p-8 shadow-2xl transform scale-95 transition-transform duration-300 flex flex-col max-h-[92dvh] overflow-y-auto';
     overlayBackdrop.appendChild(overlayContent);
 
     // Header for Overlay
     const overlayHeader = document.createElement('div');
-    overlayHeader.className = 'flex items-center justify-between mb-8';
+    overlayHeader.className = 'flex items-center justify-between mb-4 md:mb-8 shrink-0';
     overlayHeader.innerHTML = `
         <div class="flex gap-4">
             <button class="px-4 py-2 bg-white text-black text-xs font-bold rounded-full">All</button>
@@ -91,50 +90,48 @@ export function CinemaStudio() {
     // 3. FLOATING PROMPT BAR
     // ==========================================
     const promptBarWrapper = document.createElement('div');
-    promptBarWrapper.className = 'absolute bottom-8 left-4 right-4 md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-4xl z-30';
+    promptBarWrapper.className = 'absolute bottom-3 md:bottom-8 left-2.5 right-2.5 md:left-4 md:right-28 lg:left-1/2 lg:right-auto lg:-translate-x-1/2 lg:w-full lg:max-w-4xl z-30';
 
     const promptBar = document.createElement('div');
-    promptBar.className = 'bg-[#1a1a1a] border border-white/10 rounded-[2rem] p-4 flex justify-between shadow-3xl items-end relative';
+    promptBar.className = 'bg-[#1a1a1a] border border-white/10 rounded-2xl md:rounded-[2rem] p-3 md:p-4 flex flex-col md:flex-row md:justify-between gap-2.5 md:gap-3 shadow-3xl md:items-end relative max-w-full';
 
     // --- LEFT COLUMN (Input + Settings) ---
     const leftColumn = document.createElement('div');
-    leftColumn.className = 'flex-1 flex flex-col gap-3 min-h-[80px] justify-between py-1 px-1';
+    leftColumn.className = 'flex-1 min-w-0 flex flex-col gap-2.5 md:gap-3 justify-between py-0.5 px-0.5';
 
     // 1. Input Area
     const inputRow = document.createElement('div');
-    inputRow.className = 'flex items-start gap-3 w-full';
-
-
+    inputRow.className = 'flex items-start gap-2 w-full min-w-0';
 
     // Textarea
     const textarea = document.createElement('textarea');
     textarea.placeholder = t('cinema.placeholder');
-    textarea.className = 'flex-1 bg-transparent border-none text-white text-lg font-medium placeholder:text-white/20 focus:outline-none resize-none h-[28px] leading-relaxed overflow-hidden';
+    textarea.className = 'flex-1 min-w-0 bg-transparent border-none text-white text-sm sm:text-base md:text-lg font-medium placeholder:text-white/25 focus:outline-none resize-none max-h-[120px] leading-relaxed overflow-y-auto';
     textarea.style.height = 'auto'; // Auto-grow check
     textarea.rows = 1;
     textarea.oninput = function () {
         this.style.height = 'auto';
-        this.style.height = (this.scrollHeight) + 'px';
+        this.style.height = Math.min(this.scrollHeight, 120) + 'px';
     };
     inputRow.appendChild(textarea);
 
     leftColumn.appendChild(inputRow);
 
-    // 2. Settings Toolbar (Bottom Left)
-    // 2. Settings Toolbar (Bottom Left)
+    // 2. Settings Toolbar (Bottom Left — wraps cleanly on narrow screens)
     const settingsToolbar = document.createElement('div');
-    settingsToolbar.className = 'flex items-center gap-3'; // Removed pl-11 to align left
+    settingsToolbar.className = 'flex items-center gap-1.5 sm:gap-2 flex-wrap';
 
-    // Helper: Create Dropdown
+    // Helper: Create Dropdown (clamped inside viewport so mobile menus never clip off-screen)
     const createDropdown = (items, selected, onSelect, trigger) => {
         const existing = document.querySelectorAll('.custom-dropdown');
         existing.forEach(el => el.remove());
 
         const rect = trigger.getBoundingClientRect();
         const menu = document.createElement('div');
-        menu.className = 'custom-dropdown fixed bg-[#1a1a1a] border border-white/10 rounded-xl py-1 shadow-2xl z-50 flex flex-col min-w-[100px] animate-fade-in';
+        menu.className = 'custom-dropdown fixed bg-[#1a1a1a] border border-white/15 rounded-xl py-1 shadow-2xl z-[120] flex flex-col min-w-[110px] animate-fade-in';
+        menu.style.backgroundColor = '#1a1a1a';
         menu.style.bottom = (window.innerHeight - rect.top + 8) + 'px';
-        menu.style.left = rect.left + 'px';
+        menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 124)) + 'px';
 
         items.forEach(item => {
             const btn = document.createElement('button');
@@ -160,7 +157,7 @@ export function CinemaStudio() {
 
     // Aspect Ratio
     const arBtn = document.createElement('button');
-    arBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-white/50 hover:text-white transition-colors bg-white/5 hover:bg-white/10 rounded-lg border border-white/5';
+    arBtn.className = 'flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[10px] font-bold text-white/60 hover:text-white transition-colors bg-white/5 hover:bg-white/10 rounded-lg border border-white/10 whitespace-nowrap';
     const updateArBtn = () => {
         arBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="10" rx="2" ry="2"/></svg> ${currentSettings.aspect_ratio}`;
     };
@@ -175,7 +172,7 @@ export function CinemaStudio() {
 
     // Resolution
     const resBtn = document.createElement('button');
-    resBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-white/50 hover:text-white transition-colors bg-white/5 hover:bg-white/10 rounded-lg border border-white/5';
+    resBtn.className = 'flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[10px] font-bold text-white/60 hover:text-white transition-colors bg-white/5 hover:bg-white/10 rounded-lg border border-white/10 whitespace-nowrap';
     const updateResBtn = (val) => {
         resBtn.dataset.value = val || '2K';
         resBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ${resBtn.dataset.value}`;
@@ -188,7 +185,7 @@ export function CinemaStudio() {
     
     // Camera Builder Toggle Button
     const cameraBuilderBtn = document.createElement('button');
-    cameraBuilderBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-white/50 hover:text-white transition-colors bg-white/5 hover:bg-white/10 rounded-lg border border-white/5';
+    cameraBuilderBtn.className = 'flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[10px] font-bold text-white/60 hover:text-white transition-colors bg-white/5 hover:bg-white/10 rounded-lg border border-white/10 whitespace-nowrap';
     cameraBuilderBtn.setAttribute('data-tooltip', t('cinema.builderTooltip'));
     cameraBuilderBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg> Builder`;
     settingsToolbar.appendChild(cameraBuilderBtn);
@@ -199,12 +196,11 @@ export function CinemaStudio() {
 
     // --- RIGHT GROUP (Summary + Generate) ---
     const rightGroup = document.createElement('div');
-    rightGroup.className = 'flex items-center gap-2 h-full self-end mb-1';
+    rightGroup.className = 'flex items-center gap-2 w-full md:w-auto shrink-0';
 
     // Summary Card (Triggers Overlay)
     const summaryCard = document.createElement('button');
-    // Removed 'hidden' class, added 'flex' and refined width constraints for mobile
-    summaryCard.className = 'flex flex-col items-start justify-center px-4 py-2 bg-[#2a2a2a] rounded-xl border border-white/5 hover:border-white/20 transition-colors text-left flex-1 min-w-[100px] md:min-w-[140px] max-w-[240px] h-[56px] relative group overflow-hidden';
+    summaryCard.className = 'flex flex-col items-start justify-center px-3 md:px-4 py-2 bg-[#2a2a2a] rounded-xl border border-white/10 hover:border-white/25 transition-colors text-left flex-1 min-w-0 md:min-w-[160px] md:max-w-[230px] h-[46px] md:h-[56px] relative group overflow-hidden';
     summaryCard.setAttribute('data-tooltip', t('cinema.cameraSettings'));
 
     // Dot indicator
@@ -213,7 +209,7 @@ export function CinemaStudio() {
     summaryCard.appendChild(dot);
 
     const summaryTitle = document.createElement('span');
-    summaryTitle.className = 'text-[10px] font-bold text-white uppercase truncate w-full tracking-wide';
+    summaryTitle.className = 'text-[10px] font-bold text-white uppercase truncate w-full pr-3 tracking-wide';
     summaryTitle.textContent = currentSettings.camera;
 
     const summaryValue = document.createElement('span');
@@ -236,7 +232,7 @@ export function CinemaStudio() {
 
     // Generate Button
     const generateBtn = document.createElement('button');
-    generateBtn.className = 'h-[56px] px-8 bg-[#22d3ee] text-black rounded-xl font-black text-xs uppercase hover:bg-white transition-colors shadow-lg disabled:opacity-50 disabled:cursor-not-allowed';
+    generateBtn.className = 'h-[46px] md:h-[56px] px-5 md:px-8 bg-[#22d3ee] text-black rounded-xl font-black text-xs uppercase hover:bg-white transition-colors shadow-lg disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap';
     generateBtn.setAttribute('data-tooltip', 'Generate cinema shot');
     generateBtn.innerHTML = t('cinema.generateBtn');
 
@@ -251,7 +247,7 @@ export function CinemaStudio() {
     // 3B. CAMERA BUILDER PANEL (Collapsible)
     // ==========================================
     const cameraBuilderPanel = document.createElement('div');
-    cameraBuilderPanel.className = 'absolute bottom-8 left-4 right-4 md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-4xl z-20';
+    cameraBuilderPanel.className = 'absolute bottom-3 md:bottom-8 left-2.5 right-2.5 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-full md:max-w-4xl z-40 max-h-[75dvh] overflow-y-auto';
     cameraBuilderPanel.style.display = 'none'; // Hidden by default
     
     const builderCard = document.createElement('div');
@@ -357,22 +353,42 @@ export function CinemaStudio() {
 
 
     // ==========================================
-    // 3. HISTORY SIDEBAR
+    // 3. HISTORY SIDEBAR (Collapsible Drawer on Mobile, Docked Rail on Desktop)
     // ==========================================
     const generationHistory = [];
+    let mobileHistoryOpen = false;
 
-    // History Sidebar - VISIBLE BY DEFAULT (removed translate-x-full opacity-0)
+    const historyToggleBtn = document.createElement('button');
+    historyToggleBtn.type = 'button';
+    historyToggleBtn.className = 'md:hidden absolute top-3 right-3 z-40 px-3 py-1.5 rounded-xl bg-[#16161f] border border-white/15 text-[10px] font-bold uppercase tracking-wider text-white/80 hover:text-white flex items-center gap-1.5 shadow-lg';
+    historyToggleBtn.textContent = `🕒 ${t('cinema.history')}`;
+    container.appendChild(historyToggleBtn);
+
     const historySidebar = document.createElement('div');
-    historySidebar.className = 'fixed right-0 top-0 h-full w-20 md:w-24 bg-black/60 backdrop-blur-xl border-l border-white/5 z-50 flex flex-col items-center py-4 gap-3 overflow-y-auto transition-all duration-500';
+    historySidebar.className = 'hidden md:flex absolute right-0 top-0 bottom-0 w-24 bg-[#0b0b10]/95 backdrop-blur-xl border-l border-white/10 z-40 flex-col items-center py-4 gap-3 overflow-y-auto transition-all duration-300';
 
     const historyLabel = document.createElement('div');
-    historyLabel.className = 'text-[9px] font-bold text-white/40 uppercase tracking-widest mb-2';
+    historyLabel.className = 'text-[9px] font-bold text-white/40 uppercase tracking-widest mb-1';
     historyLabel.textContent = t('cinema.history');
     historySidebar.appendChild(historyLabel);
+
+    const historyCloseBtn = document.createElement('button');
+    historyCloseBtn.type = 'button';
+    historyCloseBtn.className = 'md:hidden text-[10px] font-bold text-white/55 hover:text-white px-2 py-0.5 rounded-lg bg-white/5 mb-1';
+    historyCloseBtn.textContent = '✕ Close';
+    historySidebar.appendChild(historyCloseBtn);
 
     const historyList = document.createElement('div');
     historyList.className = 'flex flex-col gap-2 w-full px-2';
     historySidebar.appendChild(historyList);
+
+    const setMobileHistoryOpen = (open) => {
+        mobileHistoryOpen = Boolean(open);
+        historySidebar.classList.toggle('hidden', !mobileHistoryOpen);
+        historySidebar.classList.toggle('flex', mobileHistoryOpen);
+    };
+    historyToggleBtn.onclick = () => setMobileHistoryOpen(!mobileHistoryOpen);
+    historyCloseBtn.onclick = () => setMobileHistoryOpen(false);
 
     container.appendChild(historySidebar);
 
@@ -383,22 +399,22 @@ export function CinemaStudio() {
     canvas.className = 'absolute inset-0 flex flex-col items-center justify-center p-4 min-[800px]:p-16 z-30 opacity-0 pointer-events-none transition-all duration-1000 translate-y-10 scale-95 bg-black/90 backdrop-blur-3xl';
 
     const imageContainer = document.createElement('div');
-    imageContainer.className = 'relative group max-w-full max-h-[70vh] flex items-center justify-center';
+    imageContainer.className = 'relative group max-w-full max-h-[65dvh] md:max-h-[70vh] flex items-center justify-center';
 
     const resultImg = document.createElement('img');
-    resultImg.className = 'max-h-[60vh] max-w-[90vw] rounded-2xl shadow-2xl border border-white/10 object-contain';
+    resultImg.className = 'max-h-[58dvh] md:max-h-[60vh] max-w-[92vw] rounded-2xl shadow-2xl border border-white/10 object-contain';
     imageContainer.appendChild(resultImg);
     canvas.appendChild(imageContainer);
 
     // Canvas Controls
     const canvasControls = document.createElement('div');
-    canvasControls.className = 'mt-8 flex gap-3 opacity-0 transition-opacity delay-500 duration-500 justify-center';
+    canvasControls.className = 'mt-6 md:mt-8 flex flex-wrap gap-2.5 md:gap-3 opacity-0 transition-opacity delay-500 duration-500 justify-center px-3';
 
     const createActionBtn = (label, primary = false) => {
         const btn = document.createElement('button');
         btn.className = primary
-            ? 'bg-[#22d3ee] text-black px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-wide hover:bg-white transition-colors shadow-glow-sm hover:scale-105 active:scale-95'
-            : 'bg-white/10 hover:bg-white/20 px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wide transition-all border border-white/5 backdrop-blur-lg text-white hover:border-white/20';
+            ? 'bg-[#22d3ee] text-black px-4 sm:px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-wide hover:bg-white transition-colors shadow-glow-sm hover:scale-105 active:scale-95'
+            : 'bg-white/10 hover:bg-white/20 px-4 sm:px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wide transition-all border border-white/5 backdrop-blur-lg text-white hover:border-white/20';
         btn.textContent = label;
         return btn;
     };

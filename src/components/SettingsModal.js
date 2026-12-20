@@ -24,6 +24,10 @@ import {
     setWebAutoDownload,
     getWebDirectoryName,
     pickWebDirectory,
+    isCapacitorNative,
+    isMobileDevice,
+    getCustomLocalFolder,
+    setCustomLocalFolder,
 } from '../lib/autoSaveService.js';
 import {
     getMobileCloudConfig,
@@ -50,7 +54,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     header.innerHTML = `
         <div class="flex items-center gap-2.5">
             <h2 class="text-sm sm:text-base font-black text-white m-0">Dreamfield-Studio ${t('settings.title')}</h2>
-            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile v2.3.4</span>
+            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile v2.3.5</span>
         </div>
         <button id="settings-close-btn" type="button" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center">✕</button>
     `;
@@ -455,33 +459,86 @@ export function SettingsModal(onClose, initialTab = 'api') {
         if (!isElectronStorageAvailable()) {
             const webAuto = getWebAutoDownload();
             const dirName = getWebDirectoryName();
+            const customFolder = getCustomLocalFolder();
+            const isMobile = isMobileDevice();
+            const isCap = isCapacitorNative();
             panel.innerHTML = `
                 <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 leading-relaxed">
-                    <strong>Web Preview Mode:</strong> Full automatic saving to any local PC folder + JSON sidecars + Mirror Folder runs natively in the <strong>Dreamfield-Studio desktop app (.exe)</strong>.
-                    In Chrome/Edge web mode you can still pick a local folder for this session or enable browser auto-download below.
+                    ${isCap
+                        ? `<strong>Mobile App Storage (Android / iOS):</strong> Android/iOS WebViews restrict desktop folder pickers. Choose a custom subfolder below to organize saved media, or use <strong>Cloud Sync</strong> (Google Drive / S3 / WebDAV) for cross-device backup.`
+                        : `<strong>${isMobile ? 'Mobile Browser Mode' : 'Web Preview Mode'}:</strong> Full arbitrary PC folder auto-save + JSON sidecars runs natively in the <strong>Dreamfield-Studio desktop app (.exe)</strong>. Below you can configure a custom mobile folder label or ${isMobile ? 'enable safe auto-downloads' : 'pick a desktop browser session folder'}.`
+                    }
                 </div>
+
+                <!-- Custom Local Folder (Works reliably on Android APK, iOS & Mobile Web) -->
                 <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <div class="font-bold text-white">Browser Session Folder (File System Access API)</div>
-                            <div id="web-dir-label" class="text-[11px] text-white/45 mt-0.5">${dirName ? `Selected: ${escapeHtml(dirName)}` : 'No folder selected yet'}</div>
-                        </div>
-                        <button id="web-pick-dir" type="button" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold">Choose Folder</button>
+                    <div>
+                        <div class="font-bold text-white">📁 Custom Local Folder</div>
+                        <div id="custom-dir-status" class="text-[11px] text-emerald-300/90 mt-0.5 font-mono">Active folder: ${escapeHtml(customFolder)}</div>
                     </div>
-                    <label class="flex items-center justify-between pt-3 border-t border-white/10 cursor-pointer">
-                        <span class="font-bold text-white">Auto-trigger browser download when generation completes</span>
-                        <input id="web-auto-dl" type="checkbox" ${webAuto ? 'checked' : ''} class="w-4 h-4 accent-primary">
+                    <div class="flex flex-wrap gap-1.5">
+                        ${['Pictures/Dreamfield-Studio', 'Download/Dreamfield-Studio', 'Documents/Dreamfield-Studio'].map((preset) => `
+                            <button type="button" data-folder-preset="${preset}" class="folder-preset-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${customFolder === preset ? 'bg-primary/20 border-primary/50 text-primary' : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'}">${preset.split('/')[0]}</button>
+                        `).join('')}
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input id="custom-dir-input" type="text" value="${escapeHtml(customFolder)}" placeholder="Pictures/Dreamfield-Studio" class="flex-1 min-w-0 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-primary/60">
+                        <button id="custom-dir-save" type="button" class="px-3.5 py-2 rounded-xl bg-primary text-black font-black text-xs hover:brightness-110 shrink-0">Save</button>
+                    </div>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
+                    ${!isCap ? `
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="font-bold text-white">Desktop Browser Folder Picker (File System Access API)</div>
+                                <div id="web-dir-label" class="text-[11px] text-white/45 mt-0.5">${dirName ? `Selected: ${escapeHtml(dirName)}` : (isMobile ? 'Not supported on most Android WebViews — use Custom Local Folder above' : 'No folder selected yet')}</div>
+                            </div>
+                            <button id="web-pick-dir" type="button" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold shrink-0">Choose Folder</button>
+                        </div>
+                        <div class="text-[11px] text-red-300 hidden" id="web-dir-err"></div>
+                    ` : ''}
+                    <label class="flex items-center justify-between ${!isCap ? 'pt-3 border-t border-white/10' : ''} cursor-pointer gap-3">
+                        <span class="font-bold text-white">Auto-trigger safe download when generation completes</span>
+                        <input id="web-auto-dl" type="checkbox" ${webAuto ? 'checked' : ''} class="w-4 h-4 accent-primary shrink-0">
                     </label>
                 </div>
             `;
-            panel.querySelector('#web-pick-dir').onclick = async () => {
-                try {
-                    const name = await pickWebDirectory();
-                    panel.querySelector('#web-dir-label').textContent = `Selected: ${name}`;
-                } catch (err) {
-                    alert(err.message);
-                }
+
+            const customInput = panel.querySelector('#custom-dir-input');
+            const customStatus = panel.querySelector('#custom-dir-status');
+            const saveCustomFolder = (val) => {
+                const savedPath = setCustomLocalFolder(val);
+                if (customInput) customInput.value = savedPath;
+                if (customStatus) customStatus.textContent = `Active folder: ${savedPath}`;
+                panel.querySelectorAll('.folder-preset-btn').forEach((b) => {
+                    const active = b.dataset.folderPreset === savedPath;
+                    b.className = `folder-preset-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${active ? 'bg-primary/20 border-primary/50 text-primary' : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'}`;
+                });
             };
+            panel.querySelectorAll('.folder-preset-btn').forEach((btn) => {
+                btn.onclick = () => saveCustomFolder(btn.dataset.folderPreset);
+            });
+            panel.querySelector('#custom-dir-save')?.addEventListener('click', () => saveCustomFolder(customInput?.value || ''));
+
+            panel.querySelector('#web-pick-dir')?.addEventListener('click', async () => {
+                const errEl = panel.querySelector('#web-dir-err');
+                if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+                try {
+                    const result = await pickWebDirectory();
+                    if (result?.cancelled) return;
+                    const name = typeof result === 'string' ? result : result?.name;
+                    if (name) {
+                        panel.querySelector('#web-dir-label').textContent = `Selected: ${name}`;
+                        saveCustomFolder(name);
+                    }
+                } catch (err) {
+                    if (errEl) {
+                        errEl.textContent = err.message;
+                        errEl.classList.remove('hidden');
+                    }
+                }
+            });
             panel.querySelector('#web-auto-dl').onchange = (e) => setWebAutoDownload(e.target.checked);
             return panel;
         }
