@@ -1,5 +1,22 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.4
+
+### ⚡ Mobile RAM Optimization & Pro Camera Presets
+- **Pinterest-Style Dynamic Gallery Loading (20 at a time)**:
+  - Both **Image Studio** and **Video Studio** now load only the **20 most recent items** via an IndexedDB descending `timestamp` cursor (`listGalleryPage`) instead of loading the entire gallery into RAM at startup — preventing mobile PWA crashes with 100+ generations.
+  - Scrolling near the bottom automatically appends the next 20 items via `IntersectionObserver` without clearing or re-decoding existing cards (plus a manual **Load 20 more** button).
+  - Added `decoding="async"`, `fetchpriority="low"`, `content-visibility: auto` (`.gallery-card-cv`), and `preload="metadata"` on gallery videos so off-screen media consumes minimal RAM.
+  - Upgraded `updateGalleryItem()` to direct O(1) IndexedDB key lookup (`store.get(id)`) instead of reading the entire gallery table, and stripped huge inline base64 blobs from persisted `referenceImages` history metadata.
+- **Pro Magazine & Latest Smartphone Camera, Lens & Aperture Presets (`src/lib/cameraPresets.js`)**:
+  - Added a collapsible **📷 Camera** drawer in **Image Studio** with an **Include in Prompt** toggle, live prompt suffix preview, and 1-click kits (*Vogue Cover*, *Beauty Studio*, *Creamy Bokeh*, *Portra Film*, *iPhone Selfie*, *Pixel Candid*, *Zeiss Mobile*).
+  - **Magazine & Portrait Cameras**: Hasselblad X2D 100C, Hasselblad H6D-100c, Phase One IQ4 150MP, Fujifilm GFX 100 II, Leica M11, Leica SL3, Canon EOS R5 Mark II, Sony A7R V, Nikon Z8, Mamiya RZ67 Pro II (6×7 film), Contax G2, ARRI Alexa 35.
+  - **Latest Smartphone Cameras**: iPhone 17 Pro Max, iPhone 16 Pro Max, Samsung Galaxy S25 Ultra, Google Pixel 10 Pro, Xiaomi 15 Ultra, Vivo X200 Ultra.
+  - **Lenses & Apertures**: 85mm f/1.2, 105mm f/1.4, 135mm f/1.8, 110mm f/2 MF, 80mm f/1.9 MF, 50mm f/1.2, 35mm f/1.4, 24mm f/1.4, 70-200mm f/2.8, Front Selfie 23mm, Smartphone 24mm & 3×–5× Tele, plus apertures `f/1.2` through `f/16`.
+  - Automatically appends the chosen suffix before sending to the API, deduplicates repeated appends, and restores camera settings on **↻ Reuse**.
+
+---
+
 ## v2.3.3
 
 ### ✨ Viewer & Mobile Fixes

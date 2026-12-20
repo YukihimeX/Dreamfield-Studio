@@ -234,6 +234,18 @@ export class GenerationQueue {
                     ? `${res.id || job.id}_${idx + 1}`
                     : String(res.id || job.id);
 
+                const safeRefs = Array.isArray(p.referenceImages)
+                    ? p.referenceImages.map((r) => {
+                        const rawUrl = String(r?.url || (typeof r === 'string' ? r : ''));
+                        const rawThumb = String(r?.thumbnail || '');
+                        return {
+                            url: rawUrl.startsWith('data:') && rawUrl.length > 200_000 ? '' : rawUrl,
+                            thumbnail: rawThumb.startsWith('data:') && rawThumb.length > 60_000 ? '' : rawThumb,
+                            name: r?.name || '',
+                        };
+                    }).filter((r) => r.url || r.thumbnail)
+                    : [];
+
                 const metadata = {
                     id: entryId,
                     mediaType: this.mediaType,
@@ -253,9 +265,10 @@ export class GenerationQueue {
                     steps: p.steps,
                     guidanceScale: p.guidance_scale,
                     style: p.style || 'None',
+                    cameraSettings: p.cameraSettings && typeof p.cameraSettings === 'object' ? p.cameraSettings : null,
                     lora: p.lora || '',
                     loraWeight: p.lora_weight ?? 1.0,
-                    referenceImages: p.referenceImages || [],
+                    referenceImages: safeRefs,
                     timestamp: new Date().toISOString(),
                     durationMs: Date.now() - job.startedAt,
                 };

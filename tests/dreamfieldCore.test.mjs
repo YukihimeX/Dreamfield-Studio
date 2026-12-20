@@ -463,5 +463,87 @@ test('GalleryLightbox clampPicasaPan keeps zoomed photo draggable strictly insid
     assert.deepEqual(clampPicasaPan({ tx: 150, ty: -75, scale: 2, imgWidth: 800, imgHeight: 600, stageWidth: 1000, stageHeight: 800 }), { tx: 150, ty: -75 });
 });
 
+test('cameraPresets includes pro magazine & latest smartphone cameras, lenses, apertures, and deduplicates prompt suffixes', async () => {
+    const {
+        PRO_CAMERAS,
+        PRO_LENSES,
+        PRO_APERTURES,
+        QUICK_CAMERA_KITS,
+        buildCameraPromptSuffix,
+        appendCameraToPrompt,
+        getCameraShortSummary,
+    } = await import('../src/lib/cameraPresets.js');
+
+    assert.ok(PRO_CAMERAS.some((c) => c.group === 'editorial' && c.id === 'hasselblad_x2d_100c'));
+    assert.ok(PRO_CAMERAS.some((c) => c.group === 'smartphone' && c.id === 'iphone_17_pro_max'));
+    assert.ok(PRO_LENSES.some((l) => l.group === 'pro' && l.id === '85mm_1_2'));
+    assert.ok(PRO_LENSES.some((l) => l.group === 'smartphone' && l.id === 'selfie_23mm'));
+    assert.ok(PRO_APERTURES.some((a) => a.id === 'f/1.2') && PRO_APERTURES.some((a) => a.id === 'f/16'));
+    assert.ok(QUICK_CAMERA_KITS.length >= 6);
+
+    assert.equal(buildCameraPromptSuffix({ enabled: false, cameraId: 'hasselblad_x2d_100c', lensId: '85mm_1_2', apertureId: 'f/1.4' }), '');
+    const suffix = buildCameraPromptSuffix({ enabled: true, cameraId: 'iphone_17_pro_max', lensId: 'selfie_23mm', apertureId: 'f/1.8' });
+    assert.ok(suffix.includes('iPhone 17 Pro Max'));
+    assert.ok(suffix.includes('23mm front-facing smartphone selfie camera'));
+    assert.ok(suffix.includes('f/1.8'));
+
+    const combined = appendCameraToPrompt('portrait in sunlit cafe', { enabled: true, cameraId: 'iphone_17_pro_max', lensId: 'selfie_23mm', apertureId: 'f/1.8' });
+    const deduped = appendCameraToPrompt(combined, { enabled: true, cameraId: 'iphone_17_pro_max', lensId: 'selfie_23mm', apertureId: 'f/1.8' });
+    assert.equal(deduped, combined, 'Should not append identical camera suffix twice');
+
+    assert.equal(getCameraShortSummary({ enabled: true, cameraId: 'hasselblad_x2d_100c', apertureId: 'f/2.8' }), 'Hasselblad X2D 100C · f/2.8');
+});
+
+test('galleryStore listGalleryPage returns only 20 latest items per page and supports filtering', async () => {
+    const prevLS = globalThis.localStorage;
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    try {
+        const { GALLERY_PAGE_SIZE, listGalleryPage } = await import('../src/lib/galleryStore.js');
+        assert.equal(GALLERY_PAGE_SIZE, 20);
+
+        const items = Array.from({ length: 45 }, (_, i) => ({
+            id: `img_${i}`,
+            mediaType: 'image',
+            url: `https://example.com/${i}.png`,
+            prompt: i % 5 === 0 ? `magazine portrait ${i}` : `landscape ${i}`,
+            provider: i % 2 === 0 ? 'wavespeed' : 'muapi',
+            favorite: i < 10,
+            timestamp: new Date(Date.UTC(2026, 11, 1, 0, i, 0)).toISOString(),
+        }));
+        globalThis.localStorage.setItem('dreamfield_gallery_fallback', JSON.stringify(items));
+
+        const p1 = await listGalleryPage({ mediaType: 'image', offset: 0, limit: 20 });
+        assert.equal(p1.items.length, 20);
+        assert.equal(p1.total, 45);
+        assert.equal(p1.hasMore, true);
+        assert.equal(p1.items[0].id, 'img_44');
+
+        const p2 = await listGalleryPage({ mediaType: 'image', offset: 20, limit: 20 });
+        assert.equal(p2.items.length, 20);
+        assert.equal(p2.hasMore, true);
+        assert.equal(p2.items[0].id, 'img_24');
+
+        const p3 = await listGalleryPage({ mediaType: 'image', offset: 40, limit: 20 });
+        assert.equal(p3.items.length, 5);
+        assert.equal(p3.hasMore, false);
+
+        const favs = await listGalleryPage({ mediaType: 'image', offset: 0, limit: 20, onlyFavorites: true });
+        assert.equal(favs.total, 10);
+        assert.equal(favs.hasMore, false);
+
+        const searched = await listGalleryPage({ mediaType: 'image', offset: 0, limit: 20, searchQuery: 'magazine' });
+        assert.equal(searched.total, 9);
+    } finally {
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
+
+
 
 
