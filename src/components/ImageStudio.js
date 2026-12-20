@@ -40,10 +40,16 @@ import { SettingsModal } from './SettingsModal.js';
 import { openGalleryLightbox } from './GalleryLightbox.js';
 import { openElementModal } from './ElementModal.js';
 import { getSavedElements, resolveElementsInPrompt } from '../lib/elementsStore.js';
-import { getRecentPrompts, saveRecentPrompt, clearRecentPrompts } from '../lib/recentPrompts.js';
+import {
+    DEFAULT_VISIBLE_PROMPTS,
+    getRecentPromptsPage,
+    saveRecentPrompt,
+    clearRecentPrompts,
+} from '../lib/recentPrompts.js';
 import { mergeReferenceImagesToJpeg } from '../lib/imageMerger.js';
 import {
     isHttpUrl,
+    isDataUrl,
     parseReferenceUrls,
     extractExactReferenceImages,
     deriveRefNameFromUrl,

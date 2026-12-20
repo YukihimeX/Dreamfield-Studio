@@ -1,5 +1,22 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.9
+
+### 🐛 Blank Image Studio Fix, Identity-Locked Variants, Paginated Recent Prompts & Merged Auto-Save
+- **Fixed Blank Image Studio Tab (`src/components/ImageStudio.js`)**:
+  - Restored missing `DEFAULT_VISIBLE_PROMPTS`, `getRecentPromptsPage`, and `isDataUrl` imports that caused a `ReferenceError` when mounting the Image Studio tab.
+- **Full-Resolution Reference Identity Lock on Variant & Reuse (`src/components/ImageStudio.js`, `src/lib/referenceUtils.js`)**:
+  - Automatically uploads full-resolution `data:` reference images to hosted server URLs before generating on Muapi / WaveSpeed so both the API request and saved gallery metadata preserve full character identity.
+  - Explicitly flags legacy thumbnail-only references with `isLowResThumb` and an amber `⚠` warning badge instead of silently sending blurry thumbnails.
+  - Preserves `lora` and `loraWeight` on **⚡ Variant**.
+- **Recent Prompts (`🕘 Recent Prompt`) with Lazy `Load more` & Backup Sync (`src/lib/recentPrompts.js`, `src/lib/providers/providerStore.js`)**:
+  - Added **🕘 Recent Prompt** next to **@ Elements**, displaying the last 3 unique prompts lazily on click with a **Load more** button (stores up to 50 unique prompts).
+  - Included `recentPrompts` in **Export / Import Settings Backup JSON**.
+- **Auto-Save Combined Multi-Image Merged JPG Locally (`src/lib/autoSaveService.js`, `src/components/SettingsModal.js`)**:
+  - Automatically saves combined multi-image merged JPEGs to local storage with configurable folder/prefix controls in **Settings → Local Storage**, and prefixes Mobile PWA downloads with the chosen folder label.
+
+---
+
 ## v2.3.8
 
 ### 🔗 Hosted Reference Image URLs & Exact Variant / Reuse Parity

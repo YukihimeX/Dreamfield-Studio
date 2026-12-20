@@ -853,6 +853,20 @@ test('autoSaveService persists merged-image auto-save settings and builds safe f
     }
 });
 
+test('Core UI studio components link cleanly via ESM without missing imports', async () => {
+    const [img, vid, settings, cinema] = await Promise.all([
+        import('../src/components/ImageStudio.js'),
+        import('../src/components/VideoStudio.js'),
+        import('../src/components/SettingsModal.js'),
+        import('../src/components/CinemaStudio.js'),
+    ]);
+    assert.equal(typeof img.ImageStudio, 'function');
+    assert.equal(typeof vid.VideoStudio, 'function');
+    assert.equal(typeof settings.SettingsModal, 'function');
+    assert.equal(typeof cinema.CinemaStudio, 'function');
+});
+
+
 
 
 
