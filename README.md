@@ -4,9 +4,15 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.8`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.9`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.9`
+- **Fixed Blank Image Studio Tab**: Restored missing `DEFAULT_VISIBLE_PROMPTS`, `getRecentPromptsPage`, and `isDataUrl` imports in `ImageStudio.js` that caused a `ReferenceError` on mount.
+- **Full-Res Reference Identity Lock on Variant & Reuse**: Automatically uploads full-resolution `data:` reference images to hosted server URLs before generating on Muapi/WaveSpeed, and flags legacy low-res thumbnail fallbacks with an amber `⚠` warning badge.
+- **Recent Prompts with Lazy `Load more` & Backup Export/Import**: Shows 3 unique prompts initially, loads older prompts on demand (up to 50), and exports/imports alongside API settings backups.
+- **Auto-Save Combined Multi-Image Merged JPG Locally**: Automatically saves combined `≤5000×5000px` merged reference JPEGs to local storage with configurable folder/prefix settings in **Settings → Local Storage**.
 
 ### ✨ Highlights in `v2.3.8`
 - **Hosted Reference Image URLs (`🔗`) for Zero-RAM Reuse & Exact Variants**: Both **Image Studio** and **Video Studio** now accept direct `http(s)` reference image URLs alongside file uploads. Gallery items automatically persist hosted server URLs (`imagesList` + `referenceImages`) without duplicating base64 thumbnails in RAM.
