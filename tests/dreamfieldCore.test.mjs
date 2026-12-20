@@ -714,5 +714,38 @@ test('referenceUtils parses URLs, prefers hosted URLs over base64 for persistenc
     assert.equal(extracted[1].url, 'https://cdn.example.com/ref2.jpg');
 });
 
+test('recentPrompts saves only the last 3 unique prompts newest-first and clears cleanly', async () => {
+    const {
+        getRecentPrompts,
+        saveRecentPrompt,
+        clearRecentPrompts,
+    } = await import('../src/lib/recentPrompts.js');
+    const prevLS = globalThis.localStorage;
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    try {
+        assert.deepEqual(getRecentPrompts(), []);
+        saveRecentPrompt('First prompt');
+        saveRecentPrompt('Second prompt');
+        saveRecentPrompt('Third prompt');
+        saveRecentPrompt('second PROMPT'); // case-insensitive duplicate moves to front
+        assert.deepEqual(getRecentPrompts(), ['second PROMPT', 'Third prompt', 'First prompt']);
+
+        saveRecentPrompt('Fourth prompt'); // drops oldest
+        assert.deepEqual(getRecentPrompts(), ['Fourth prompt', 'second PROMPT', 'Third prompt']);
+
+        clearRecentPrompts();
+        assert.deepEqual(getRecentPrompts(), []);
+    } finally {
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
+
+
 
 

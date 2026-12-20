@@ -40,6 +40,7 @@ import { SettingsModal } from './SettingsModal.js';
 import { openGalleryLightbox } from './GalleryLightbox.js';
 import { openElementModal } from './ElementModal.js';
 import { getSavedElements, resolveElementsInPrompt } from '../lib/elementsStore.js';
+import { getRecentPrompts, saveRecentPrompt, clearRecentPrompts } from '../lib/recentPrompts.js';
 import { mergeReferenceImagesToJpeg } from '../lib/imageMerger.js';
 import {
     isHttpUrl,
@@ -551,6 +552,13 @@ export function ImageStudio() {
     elementsBar.id = 'df-elements-bar';
     elementsBar.className = 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-white/10 shrink-0';
     composerCard.appendChild(elementsBar);
+
+    // Lazily populated Recent Prompts panel (last 3 unique prompts loaded ONLY on click)
+    let recentPromptsOpen = false;
+    const recentPromptsPanel = document.createElement('div');
+    recentPromptsPanel.id = 'df-recent-prompts-panel';
+    recentPromptsPanel.className = 'hidden flex-col gap-1.5 pb-2 border-b border-white/10 shrink-0';
+    composerCard.appendChild(recentPromptsPanel);
 
     // Reference Images Tray (stays intact across model switches! Scrollable when many images are attached)
     const refTray = document.createElement('div');
@@ -1072,6 +1080,87 @@ export function ImageStudio() {
             },
         });
         elementsBar.appendChild(addBtn);
+
+        const recentBtn = document.createElement('button');
+        recentBtn.id = 'df-recent-prompts-btn';
+        recentBtn.type = 'button';
+        recentBtn.className = `px-2.5 py-1 rounded-xl border text-[11px] font-bold shrink-0 transition-all ${
+            recentPromptsOpen
+                ? 'bg-primary/20 border-primary/50 text-primary'
+                : 'bg-white/5 hover:bg-white/10 border-white/15 hover:border-primary/40 text-white/70 hover:text-primary'
+        }`;
+        recentBtn.title = 'Load one of your last 3 unique prompts (loaded only when opened)';
+        recentBtn.textContent = '🕘 Recent Prompt';
+        recentBtn.onclick = () => {
+            recentPromptsOpen = !recentPromptsOpen;
+            renderRecentPromptsPanel();
+            renderElementsBar();
+        };
+        elementsBar.appendChild(recentBtn);
+    }
+
+    function renderRecentPromptsPanel() {
+        if (!recentPromptsOpen) {
+            // Unload DOM nodes when closed so older prompts never stay in memory unnecessarily
+            recentPromptsPanel.innerHTML = '';
+            recentPromptsPanel.classList.add('hidden');
+            recentPromptsPanel.classList.remove('flex');
+            return;
+        }
+
+        const prompts = getRecentPrompts(3);
+        recentPromptsPanel.classList.remove('hidden');
+        recentPromptsPanel.classList.add('flex');
+        recentPromptsPanel.innerHTML = '';
+
+        const headerRow = document.createElement('div');
+        headerRow.className = 'flex items-center justify-between gap-2';
+        headerRow.innerHTML = `
+            <span class="text-[10px] font-black uppercase tracking-wider text-white/45">Last 3 Unique Prompts</span>
+            <div class="flex items-center gap-1.5">
+                ${prompts.length ? '<button id="df-recent-clear" type="button" class="text-[10px] font-bold text-white/45 hover:text-red-300 px-1.5 py-0.5 rounded-lg">Clear</button>' : ''}
+                <button id="df-recent-close" type="button" class="text-[10px] font-bold text-white/45 hover:text-white px-1.5 py-0.5 rounded-lg">✕</button>
+            </div>
+        `;
+        headerRow.querySelector('#df-recent-close').onclick = () => {
+            recentPromptsOpen = false;
+            renderRecentPromptsPanel();
+            renderElementsBar();
+        };
+        headerRow.querySelector('#df-recent-clear')?.addEventListener('click', () => {
+            clearRecentPrompts();
+            renderRecentPromptsPanel();
+        });
+        recentPromptsPanel.appendChild(headerRow);
+
+        if (!prompts.length) {
+            const empty = document.createElement('div');
+            empty.className = 'text-[11px] text-white/45 py-1.5 px-2.5 rounded-xl bg-white/[0.03] border border-white/10';
+            empty.textContent = 'No recent prompts saved yet. Generate an image to save it here.';
+            recentPromptsPanel.appendChild(empty);
+            return;
+        }
+
+        prompts.forEach((pText, idx) => {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'w-full text-left px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-primary/15 border border-white/10 hover:border-primary/40 transition-all flex items-start gap-2';
+            row.innerHTML = `
+                <span class="text-[10px] font-black text-primary shrink-0 mt-0.5">#${idx + 1}</span>
+                <span class="text-[11px] text-white/85 leading-snug line-clamp-2 break-words">${escapeHtml(pText)}</span>
+            `;
+            row.onclick = () => {
+                state.prompt = pText;
+                textarea.value = pText;
+                autoResizeTextarea();
+                recentPromptsOpen = false;
+                renderRecentPromptsPanel();
+                syncComposerUI();
+                schedulePersist();
+                textarea.focus();
+            };
+            recentPromptsPanel.appendChild(row);
+        });
     }
 
     function renderCompareDrawer() {
@@ -2019,6 +2108,9 @@ export function ImageStudio() {
             apertureId: state.apertureId || '',
         };
         const hasCameraSelection = Boolean(buildCameraPromptSuffix(effectiveCamera));
+        if (String(rawPrompt || '').trim()) {
+            saveRecentPrompt(rawPrompt);
+        }
 
         for (const expanded of promptTemplates) {
             const styledPrompt = buildStyledPrompt(expanded, style);
