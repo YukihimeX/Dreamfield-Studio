@@ -252,10 +252,10 @@ export function VideoStudio() {
     floatingCreateBtn.onclick = () => setMobileComposerCollapsed(false);
 
     const card = document.createElement('div');
-    card.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-2.5 sm:p-3 md:p-4 shadow-4xl flex flex-col gap-2.5';
+    card.className = 'w-full max-w-5xl mx-auto bg-[#111119]/95 backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-3xl p-2.5 sm:p-3 md:p-4 shadow-4xl flex flex-col gap-2.5 max-h-[48dvh] md:max-h-[60dvh] overflow-y-auto overscroll-contain custom-scrollbar';
 
     const mobileCollapseRow = document.createElement('div');
-    mobileCollapseRow.className = 'flex md:hidden items-center justify-between -mt-0.5 -mb-1';
+    mobileCollapseRow.className = 'flex md:hidden items-center justify-between -mt-0.5 -mb-1 shrink-0';
     mobileCollapseRow.innerHTML = `
         <span class="text-[10px] font-bold uppercase tracking-wider text-white/35">Video Composer</span>
         <button id="mobile-hide-video-composer" type="button" class="text-[10px] font-bold text-white/50 hover:text-white px-2 py-0.5 rounded-lg bg-white/5">▾ Hide</button>
@@ -265,7 +265,7 @@ export function VideoStudio() {
 
     // Mode Switcher Bar (T2V / I2V / Ref2V Multi-Media)
     const modeBar = document.createElement('div');
-    modeBar.className = 'flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-white/10';
+    modeBar.className = 'flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-white/10 shrink-0';
     modeBar.innerHTML = `
         <div class="flex items-center gap-1.5 flex-wrap">
             <span class="text-[10px] font-black uppercase tracking-wider text-white/40 mr-1">Mode</span>
@@ -310,7 +310,7 @@ export function VideoStudio() {
     refAudiosInput.className = 'hidden';
 
     const frameTray = document.createElement('div');
-    frameTray.className = 'hidden items-center gap-2 flex-wrap pb-2 border-b border-white/10';
+    frameTray.className = 'hidden items-center gap-2 flex-wrap pb-2 border-b border-white/10 max-h-28 overflow-y-auto overscroll-contain custom-scrollbar shrink-0';
     card.appendChild(frameTray);
     card.appendChild(startInput);
     card.appendChild(endInput);
