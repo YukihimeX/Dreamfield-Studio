@@ -2,6 +2,7 @@ import { LocalModelManager } from './LocalModelManager.js';
 import { buildAccountSyncPanel } from './AccountModal.js';
 import { getAccountConfig, getAccountSession, pushSettingsToAccount } from '../lib/accountAuth.js';
 import { isLocalAIAvailable } from '../lib/localInferenceClient.js';
+import { getThemePreference, setThemePreference, resolveEffectiveTheme } from '../lib/themeService.js';
 import {
     getProviderApiKey,
     setProviderApiKey,
@@ -54,7 +55,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     header.innerHTML = `
         <div class="flex items-center gap-2.5">
             <h2 class="text-sm sm:text-base font-black text-white m-0">Dreamfield-Studio ${t('settings.title')}</h2>
-            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile v2.3.6</span>
+            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile v2.3.7</span>
         </div>
         <button id="settings-close-btn" type="button" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center">✕</button>
     `;
@@ -64,6 +65,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     const TABS = [
         { id: 'api', label: `🔑 ${t('settings.providers')}` },
         { id: 'account', label: '👤 Account & Sync' },
+        { id: 'appearance', label: '🎨 Appearance' },
         { id: 'storage', label: `📂 ${t('settings.storage')}` },
         { id: 'cloud', label: `☁ ${t('settings.cloud')}` },
         ...(isLocalAIAvailable() ? [{ id: 'local', label: `⚡ ${t('settings.localModels')}` }] : []),
@@ -935,6 +937,78 @@ export function SettingsModal(onClose, initialTab = 'api') {
         return panel;
     }
 
+    // =========================================================================
+    // TAB: APPEARANCE (Dark / Light (White) / System Auto)
+    // =========================================================================
+    function buildAppearancePanel() {
+        const panel = document.createElement('div');
+        panel.className = 'flex flex-col gap-5';
+
+        const render = () => {
+            const pref = getThemePreference();
+            const effective = resolveEffectiveTheme(pref);
+            const cards = [
+                {
+                    id: 'dark',
+                    title: 'Dark Studio',
+                    icon: '🌙',
+                    desc: 'Deep charcoal studio canvas ideal for low-light creative sessions and accurate color preview.',
+                    preview: '<div style="display:flex;gap:4px;height:36px;border-radius:8px;overflow:hidden;border:1px solid #334155;background:#09090b;padding:5px;"><div style="width:28%;border-radius:4px;background:#18181b;"></div><div style="flex:1;border-radius:4px;background:#27272a;display:flex;align-items:center;justify-content:center;"><span style="width:18px;height:6px;border-radius:3px;background:#22d3ee;"></span></div></div>',
+                },
+                {
+                    id: 'light',
+                    title: 'Light (White)',
+                    icon: '☀️',
+                    desc: 'Crisp white surfaces with high-contrast slate typography engineered for bright daytime clarity.',
+                    preview: '<div style="display:flex;gap:4px;height:36px;border-radius:8px;overflow:hidden;border:1px solid #cbd5e1;background:#f1f5f9;padding:5px;"><div style="width:28%;border-radius:4px;background:#e2e8f0;"></div><div style="flex:1;border-radius:4px;background:#ffffff;border:1px solid #cbd5e1;display:flex;align-items:center;justify-content:center;"><span style="width:18px;height:6px;border-radius:3px;background:#0891b2;"></span></div></div>',
+                },
+                {
+                    id: 'system',
+                    title: 'System (Auto)',
+                    icon: '💻',
+                    desc: `Automatically follows your device appearance setting (currently ${effective === 'light' ? 'Light' : 'Dark'}).`,
+                    preview: '<div style="display:flex;height:36px;border-radius:8px;overflow:hidden;border:1px solid #64748b;"><div style="flex:1;background:#09090b;display:flex;align-items:center;justify-content:center;"><span style="width:12px;height:6px;border-radius:3px;background:#22d3ee;"></span></div><div style="flex:1;background:#f8fafc;display:flex;align-items:center;justify-content:center;"><span style="width:12px;height:6px;border-radius:3px;background:#0891b2;"></span></div></div>',
+                },
+            ];
+
+            panel.innerHTML = `
+                <div>
+                    <h3 class="text-sm font-black text-white m-0">Theme & Appearance</h3>
+                    <p class="text-[11px] text-white/55 mt-1 m-0">Choose your preferred color theme. Changes apply immediately and are saved on this device.</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    ${cards.map((c) => {
+                        const active = pref === c.id;
+                        return `
+                            <button type="button" data-theme-choice="${c.id}" class="theme-choice-btn text-left p-4 rounded-2xl border transition-all flex flex-col gap-3 ${active ? 'border-primary ring-2 ring-primary/30 bg-white/10' : 'border-white/10 bg-white/[0.03] hover:bg-white/10'}">
+                                ${c.preview}
+                                <div class="flex items-center justify-between gap-2 w-full">
+                                    <span class="font-black text-xs text-white">${c.icon} ${c.title}</span>
+                                    ${active ? '<span class="px-2 py-0.5 rounded-full bg-primary text-black text-[9px] font-black uppercase">Active</span>' : ''}
+                                </div>
+                                <span class="text-[11px] leading-relaxed text-white/55">${c.desc}</span>
+                            </button>
+                        `;
+                    }).join('')}
+                </div>
+                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2 text-[11px]">
+                    <span class="text-white/60">Active resolved theme:</span>
+                    <span class="font-black text-primary uppercase">${effective === 'light' ? '☀️ Light (White)' : '🌙 Dark Studio'}</span>
+                </div>
+            `;
+
+            panel.querySelectorAll('.theme-choice-btn').forEach((btn) => {
+                btn.onclick = () => {
+                    setThemePreference(btn.dataset.themeChoice);
+                    render();
+                };
+            });
+        };
+
+        render();
+        return panel;
+    }
+
     // ── Tab Switcher ──────────────────────────────────────────────────────────
     let localPanel = null;
     async function switchTab(id) {
@@ -954,6 +1028,8 @@ export function SettingsModal(onClose, initialTab = 'api') {
             body.appendChild(buildApiPanel());
         } else if (id === 'account') {
             body.appendChild(buildAccountSyncPanel());
+        } else if (id === 'appearance') {
+            body.appendChild(buildAppearancePanel());
         } else if (id === 'storage') {
             body.appendChild(await buildStoragePanel());
         } else if (id === 'cloud') {

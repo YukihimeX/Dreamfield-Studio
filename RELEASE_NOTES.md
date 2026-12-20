@@ -1,5 +1,18 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.7
+
+### 🎨 Light (White) & System Themes + Variant Fix
+- **Theme Selection (`Settings → 🎨 Appearance`, `src/lib/themeService.js`, `src/styles/theme-light.css`)**:
+  - Choose between **🌙 Dark Studio**, **☀️ Light (White)**, and **💻 System (Auto)** (live-syncs with OS `prefers-color-scheme`).
+  - Engineered a high-contrast Light theme using crisp `#f1f5f9` / `#ffffff` surfaces, `#cbd5e1` borders, `#0f172a` / `#334155` slate typography, and accessible `#0891b2` ocean-cyan accents — while keeping media lightbox darkrooms and photo hover overlays clearly legible.
+- **Fixed ⚡ Variant Missing `images` Error (`src/components/ImageStudio.js`, `src/lib/generationQueue.js`)**:
+  - Resolved `Invalid request body: field "images" is required` when clicking **Variant** on image-to-image / edit models (e.g. Seedream 5.5 Edit).
+  - Updated `triggerGenerate` to ignore empty `referenceImages: []` arrays, fall back to active composer references, and fall back to the source gallery image URL when needed.
+  - Preserved reference thumbnail fallbacks in `generationQueue.js` when oversized inline base64 data URLs are stripped for mobile RAM savings.
+
+---
+
 ## v2.3.6
 
 ### 📲 Mobile Auto-Download Fix & Scrollable Create Box

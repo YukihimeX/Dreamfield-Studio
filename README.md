@@ -4,9 +4,13 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.6`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.7`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.7`
+- **Dark, Light (White) & System (Auto) Themes**: New **🎨 Appearance** tab in **Settings** lets you switch between **Dark Studio**, high-contrast **Light (White)** (`#f1f5f9` / `#ffffff` surfaces with crisp `#0f172a` slate text and WCAG-friendly `#0891b2` accents), and **System (Auto)** tracking your device's `prefers-color-scheme` live.
+- **Fixed ⚡ Variant on I2I / Edit Models**: Fixed `field "images" is required` when clicking **Variant** on gallery items whose oversized inline reference data URLs were stripped for RAM savings — now cleanly falls back to active composer references, thumbnail URLs, or the source gallery image.
 
 ### ✨ Highlights in `v2.3.6`
 - **Reliable Mobile APK Auto-Download (`@capacitor/filesystem` Native Saver)**: Uses native `Filesystem.downloadFile` (zero CORS, zero base64 RAM bloat) with runtime permission checks, smart `EXTERNAL_STORAGE` → `DOCUMENTS` → `DATA` target fallback, and `CapacitorHttp` byte-fetch fallback so checked auto-downloads reliably save to your chosen folder (`Pictures`, `Download`, or `Documents`).

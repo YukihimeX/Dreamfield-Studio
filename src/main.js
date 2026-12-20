@@ -6,6 +6,9 @@ import { VideoStudio } from './components/VideoStudio.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { captureGDriveOAuthCallbackFromHash } from './lib/mobileCloudSync.js';
 import { handleWebOAuthRedirect } from './lib/accountAuth.js';
+import { initTheme } from './lib/themeService.js';
+
+initTheme();
 
 // Capture Google Drive OAuth2 redirect token on mobile PWA return
 const capturedDriveToken = captureGDriveOAuthCallbackFromHash();

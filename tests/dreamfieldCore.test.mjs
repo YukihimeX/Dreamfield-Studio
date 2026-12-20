@@ -681,3 +681,36 @@ test('autoSaveService resolves Capacitor EXTERNAL_STORAGE/DOCUMENTS targets and 
     }
 });
 
+test('themeService resolves dark, light, and system themes and persists preference', async () => {
+    const {
+        getThemePreference,
+        setThemePreference,
+        resolveEffectiveTheme,
+    } = await import('../src/lib/themeService.js');
+    const prevLS = globalThis.localStorage;
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    try {
+        assert.equal(getThemePreference(), 'dark');
+        assert.equal(resolveEffectiveTheme('dark', true), 'dark');
+        assert.equal(resolveEffectiveTheme('light', false), 'light');
+        assert.equal(resolveEffectiveTheme('system', true), 'light');
+        assert.equal(resolveEffectiveTheme('system', false), 'dark');
+
+        setThemePreference('light');
+        assert.equal(getThemePreference(), 'light');
+        setThemePreference('system');
+        assert.equal(getThemePreference(), 'system');
+        setThemePreference('invalid-theme');
+        assert.equal(getThemePreference(), 'dark');
+    } finally {
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
+
+

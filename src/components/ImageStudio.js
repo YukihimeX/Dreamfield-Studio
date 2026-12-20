@@ -1914,8 +1914,19 @@ export function ImageStudio() {
                 ? expandPromptMatrix(elResolved.expandedPrompt)
                 : [elResolved.expandedPrompt]);
 
+        const overrideRefs = Array.isArray(overrideParams?.referenceImages) && overrideParams.referenceImages.length > 0
+            ? overrideParams.referenceImages
+            : (Array.isArray(overrideParams?.images_list) && overrideParams.images_list.length > 0
+                ? overrideParams.images_list
+                : []);
         const baseRefs = overrideParams
-            ? (overrideParams.referenceImages || (state.useReferences ? state.referenceImages : []))
+            ? (overrideRefs.length > 0
+                ? overrideRefs
+                : (state.useReferences && state.referenceImages.length > 0
+                    ? state.referenceImages
+                    : (mode === 'i2i' && (overrideParams.fileUrl || overrideParams.url)
+                        ? [{ url: overrideParams.fileUrl || overrideParams.url, thumbnail: overrideParams.fileUrl || overrideParams.url, name: 'variant-source' }]
+                        : [])))
             : (state.useReferences ? state.referenceImages : []);
 
         // Combine attached refs + any @ Element reference images (deduplicated)
@@ -1938,8 +1949,8 @@ export function ImageStudio() {
             }
         }
 
-        if (mode === 'i2i' && combinedRefs.length === 0 && !promptTemplates[0]) {
-            alert('Please attach a reference image or enter a prompt.');
+        if (mode === 'i2i' && combinedRefs.length === 0) {
+            alert('This image-to-image / edit model requires at least one reference image. Please attach an image first.');
             return;
         }
         if (mode !== 'i2i' && !promptTemplates[0]) {

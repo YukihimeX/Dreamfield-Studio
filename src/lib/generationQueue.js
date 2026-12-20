@@ -238,9 +238,11 @@ export class GenerationQueue {
                     ? p.referenceImages.map((r) => {
                         const rawUrl = String(r?.url || (typeof r === 'string' ? r : ''));
                         const rawThumb = String(r?.thumbnail || '');
+                        const safeThumb = rawThumb.startsWith('data:') && rawThumb.length > 60_000 ? '' : rawThumb;
+                        const safeUrl = rawUrl.startsWith('data:') && rawUrl.length > 200_000 ? safeThumb : rawUrl;
                         return {
-                            url: rawUrl.startsWith('data:') && rawUrl.length > 200_000 ? '' : rawUrl,
-                            thumbnail: rawThumb.startsWith('data:') && rawThumb.length > 60_000 ? '' : rawThumb,
+                            url: safeUrl,
+                            thumbnail: safeThumb,
                             name: r?.name || '',
                         };
                     }).filter((r) => r.url || r.thumbnail)
