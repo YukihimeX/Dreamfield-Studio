@@ -119,10 +119,13 @@ export function buildPersistedReferenceImages(referenceImages = [], imagesList =
             continue;
         }
 
-        // No hosted URL available: preserve compact full data URL if within limit.
-        // If rawUrl was stripped for RAM safety, mark the thumbnail explicitly so UI can warn user.
+        // No hosted URL available (e.g. Siray/Custom or upload fallback):
+        // Keep the full-resolution data URL in IndexedDB (up to 6MB) so Variant & Reuse
+        // ALWAYS preserve exact character identity and merged multi-image refs.
+        // (Gallery pagination loads only 20 items at a time, so IndexedDB disk storage stays RAM-safe.)
+        const MAX_INLINE_REF_CHARS = 6_000_000;
         const safeThumb = isDataUrl(rawThumb) && rawThumb.length > 60_000 ? '' : rawThumb;
-        if (rawUrl && (!isDataUrl(rawUrl) || rawUrl.length <= 200_000)) {
+        if (rawUrl && (!isDataUrl(rawUrl) || rawUrl.length <= MAX_INLINE_REF_CHARS)) {
             if (!seen.has(rawUrl)) {
                 seen.add(rawUrl);
                 out.push({ url: rawUrl, thumbnail: safeThumb || rawUrl, name });

@@ -771,16 +771,56 @@ test('recentPrompts saves up to 50 unique prompts, paginates 3 at a time, and ex
     }
 });
 
-test('referenceUtils flags legacy thumbnail-only fallbacks as isLowResThumb instead of pretending full-res', async () => {
+test('referenceUtils preserves full-res data URLs up to 6MB and only flags >6MB fallbacks as isLowResThumb', async () => {
     const { buildPersistedReferenceImages } = await import('../src/lib/referenceUtils.js');
-    const hugeDataUrl = `data:image/png;base64,${'A'.repeat(250_000)}`;
-    const persisted = buildPersistedReferenceImages(
-        [{ url: hugeDataUrl, thumbnail: 'data:image/jpeg;base64,tinythumb', name: 'portrait.png' }],
+    const fullResDataUrl = `data:image/png;base64,${'A'.repeat(250_000)}`;
+    const kept = buildPersistedReferenceImages(
+        [{ url: fullResDataUrl, thumbnail: 'data:image/jpeg;base64,tinythumb', name: 'portrait.png' }],
         []
     );
-    assert.equal(persisted.length, 1);
-    assert.equal(persisted[0].url, 'data:image/jpeg;base64,tinythumb');
-    assert.equal(persisted[0].isLowResThumb, true);
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].url, fullResDataUrl);
+    assert.equal(kept[0].isLowResThumb, undefined);
+
+    const oversizedDataUrl = `data:image/png;base64,${'B'.repeat(6_100_000)}`;
+    const fallback = buildPersistedReferenceImages(
+        [{ url: oversizedDataUrl, thumbnail: 'data:image/jpeg;base64,tinythumb', name: 'huge.png' }],
+        []
+    );
+    assert.equal(fallback.length, 1);
+    assert.equal(fallback[0].url, 'data:image/jpeg;base64,tinythumb');
+    assert.equal(fallback[0].isLowResThumb, true);
+});
+
+test('httpRequest decodes bodyEncoding=base64 into Uint8Array bytes for browser fetch PUT uploads', async () => {
+    const { httpRequest } = await import('../src/lib/providers/httpClient.js');
+    const prevFetch = globalThis.fetch;
+    let capturedBody = null;
+    globalThis.fetch = async (_url, opts) => {
+        capturedBody = opts.body;
+        return {
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            headers: new Map(),
+            text: async () => '',
+        };
+    };
+    try {
+        const b64 = Buffer.from([137, 80, 78, 71]).toString('base64'); // PNG magic header
+        const resp = await httpRequest({
+            url: 'https://upload.example.com/signed-put',
+            method: 'PUT',
+            headers: { 'Content-Type': 'image/png' },
+            body: b64,
+            bodyEncoding: 'base64',
+        });
+        assert.equal(resp.ok, true);
+        assert.ok(capturedBody instanceof Uint8Array);
+        assert.deepEqual(Array.from(capturedBody), [137, 80, 78, 71]);
+    } finally {
+        globalThis.fetch = prevFetch;
+    }
 });
 
 test('autoSaveService persists merged-image auto-save settings and builds safe filename prefixes', async () => {

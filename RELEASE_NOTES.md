@@ -1,5 +1,17 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.10
+
+### 🖼️ Fixed Browser/PWA Binary Ref Uploads & Full-Res Variant / Reuse Identity Lock
+- **Fixed WaveSpeed Binary Upload in Browser / Mobile PWA (`src/lib/providers/httpClient.js`)**:
+  - Browser `fetch()` now decodes `bodyEncoding: 'base64'` into raw `Uint8Array` binary bytes before PUTting to signed upload URLs, fixing failed/corrupted WaveSpeed uploads in Web & PWA so real, full-resolution `https://` reference URLs are returned and persisted.
+- **Preserved Full-Resolution Reference Images on Variant & Reuse (`src/lib/referenceUtils.js`)**:
+  - Raised the inline IndexedDB fallback cap from `200 KB` to `6 MB` when no hosted URL exists, preventing full-resolution original and combined multi-image merged references from being silently downgraded to tiny thumbnails.
+- **Accurate Mobile PWA Storage UI (`src/components/SettingsModal.js`)**:
+  - Hid desktop-only `Choose Folder` / `Choose Merged Folder` buttons and `Pictures/` presets on Mobile PWA, clearly showing `Download/` filename prefixing instead.
+
+---
+
 ## v2.3.9
 
 ### 🐛 Blank Image Studio Fix, Identity-Locked Variants, Paginated Recent Prompts & Merged Auto-Save
