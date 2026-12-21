@@ -4,9 +4,14 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.9`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.10`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.10`
+- **Fixed WaveSpeed Binary Uploads in Browser / PWA (`httpClient.js`)**: Browser `fetch()` now decodes `bodyEncoding: 'base64'` into raw `Uint8Array` bytes so WaveSpeed signed PUT uploads upload valid full-resolution images and return real reusable `https://` URLs.
+- **Full-Resolution Reference Persistence for Variant & Reuse (Including Merged Multi-Images)**: Raised the inline IndexedDB reference fallback cap from `200 KB` to `6 MB` so full-resolution original and combined merged reference images are never silently downgraded to tiny thumbnails.
+- **Clearer Mobile PWA Storage Settings**: Replaced misleading desktop-only folder pickers and `Pictures/` presets on Mobile PWA with explicit `Download/` filename prefix controls.
 
 ### ✨ Highlights in `v2.3.9`
 - **Fixed Blank Image Studio Tab**: Restored missing `DEFAULT_VISIBLE_PROMPTS`, `getRecentPromptsPage`, and `isDataUrl` imports in `ImageStudio.js` that caused a `ReferenceError` on mount.

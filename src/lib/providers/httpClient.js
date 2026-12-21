@@ -49,9 +49,20 @@ export async function httpRequest({
         };
     }
 
+function base64ToUint8Array(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+}
+
     const fetchOpts = { method, headers };
     if (body !== undefined && body !== null && method !== 'GET' && method !== 'HEAD') {
-        fetchOpts.body = body;
+        if (bodyEncoding === 'base64' && typeof body === 'string') {
+            fetchOpts.body = base64ToUint8Array(body);
+        } else {
+            fetchOpts.body = body;
+        }
     }
     if (signal) fetchOpts.signal = signal;
 

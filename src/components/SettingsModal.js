@@ -61,7 +61,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     header.innerHTML = `
         <div class="flex items-center gap-2.5">
             <h2 class="text-sm sm:text-base font-black text-white m-0">Dreamfield-Studio ${t('settings.title')}</h2>
-            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile v2.3.9</span>
+            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">Mobile v2.3.10</span>
         </div>
         <button id="settings-close-btn" type="button" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center">✕</button>
     `;
@@ -473,30 +473,33 @@ export function SettingsModal(onClose, initialTab = 'api') {
             const mergedDirName = getWebMergedDirectoryName();
             const isMobile = isMobileDevice();
             const isCap = isCapacitorNative();
+            const isMobilePwa = isMobile && !isCap;
             panel.innerHTML = `
                 <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 leading-relaxed">
                     ${isCap
                         ? `<strong>Mobile App Storage (Android / iOS):</strong> Choose a custom subfolder below to organize saved media, or use <strong>Cloud Sync</strong> (Google Drive / S3 / WebDAV) for cross-device backup.`
-                        : `<strong>${isMobile ? 'Mobile Browser / PWA Limit:' : 'Web Preview Mode:'}</strong> ${isMobile
-                            ? 'Mobile browsers (Chrome/Safari PWA) sandbox downloads for security and <strong>always save files to your phone’s default <code>Download</code> folder</strong> — they cannot write to custom paths like <code>Pictures/</code>. Your folder name below is used as a searchable filename prefix in <code>Download</code>. For real custom local folders, use <strong>Cloud Sync</strong> or the <strong>Desktop App</strong>.'
+                        : `<strong>${isMobilePwa ? 'Mobile Browser / PWA Download Rule:' : 'Web Preview Mode:'}</strong> ${isMobilePwa
+                            ? 'Android & iOS browsers block web apps/PWAs from writing to custom folders like <code>Pictures/</code> — all downloads always go to your phone’s default <code>Download</code> folder. Set a <strong>Filename Prefix</strong> below so your files are easy to filter in <code>Download</code>, or use <strong>Cloud Sync</strong> / the <strong>Desktop App</strong> for custom folders.'
                             : 'Full arbitrary PC folder auto-save + JSON sidecars runs natively in the <strong>Dreamfield-Studio desktop app (.exe / .dmg / AppImage)</strong>. In Chrome/Edge desktop you can pick local session folders below.'
                         }`
                     }
                 </div>
 
-                <!-- Custom Local Folder / Filename Prefix -->
+                <!-- Custom Local Folder (Desktop/APK) or Filename Prefix (Mobile PWA) -->
                 <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
                     <div>
-                        <div class="font-bold text-white">📁 ${isMobile && !isCap ? 'Download Label / Folder Preference' : 'Custom Local Folder'}</div>
-                        <div id="custom-dir-status" class="text-[11px] text-emerald-300/90 mt-0.5 font-mono">Active: ${escapeHtml(customFolder)}</div>
+                        <div class="font-bold text-white">📁 ${isMobilePwa ? 'Download Filename Prefix (saved inside Download/)' : 'Custom Local Folder'}</div>
+                        <div id="custom-dir-status" class="text-[11px] text-emerald-300/90 mt-0.5 font-mono">${isMobilePwa ? `Saves to Download/ with prefix: ${escapeHtml(customFolder.split('/').filter(Boolean).pop() || 'Dreamfield')}-...` : `Active: ${escapeHtml(customFolder)}`}</div>
                     </div>
-                    <div class="flex flex-wrap gap-1.5">
-                        ${['Pictures/Dreamfield-Studio', 'Download/Dreamfield-Studio', 'Documents/Dreamfield-Studio'].map((preset) => `
-                            <button type="button" data-folder-preset="${preset}" class="folder-preset-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${customFolder === preset ? 'bg-primary/20 border-primary/50 text-primary' : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'}">${preset.split('/')[0]}</button>
-                        `).join('')}
-                    </div>
+                    ${!isMobilePwa ? `
+                        <div class="flex flex-wrap gap-1.5">
+                            ${['Pictures/Dreamfield-Studio', 'Download/Dreamfield-Studio', 'Documents/Dreamfield-Studio'].map((preset) => `
+                                <button type="button" data-folder-preset="${preset}" class="folder-preset-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${customFolder === preset ? 'bg-primary/20 border-primary/50 text-primary' : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'}">${preset.split('/')[0]}</button>
+                            `).join('')}
+                        </div>
+                    ` : ''}
                     <div class="flex items-center gap-2">
-                        <input id="custom-dir-input" type="text" value="${escapeHtml(customFolder)}" placeholder="Pictures/Dreamfield-Studio" class="flex-1 min-w-0 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-primary/60">
+                        <input id="custom-dir-input" type="text" value="${escapeHtml(customFolder)}" placeholder="${isMobilePwa ? 'Dreamfield' : 'Pictures/Dreamfield-Studio'}" class="flex-1 min-w-0 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-primary/60">
                         <button id="custom-dir-save" type="button" class="px-3.5 py-2 rounded-xl bg-primary text-black font-black text-xs hover:brightness-110 shrink-0">Save</button>
                     </div>
                 </div>
@@ -506,16 +509,16 @@ export function SettingsModal(onClose, initialTab = 'api') {
                     <label class="flex items-center justify-between cursor-pointer gap-3">
                         <div>
                             <div class="font-bold text-white">🧩 Auto-save combined Multi-Image Merged JPG to local</div>
-                            <div class="text-[11px] text-white/45 mt-0.5">Whenever 2+ reference images are merged, automatically saves the combined JPEG locally${isMobile && !isCap ? ' (to your default Download folder with the prefix below)' : ''}.</div>
+                            <div class="text-[11px] text-white/45 mt-0.5">Whenever 2+ reference images are merged, automatically saves the combined JPEG locally${isMobilePwa ? ' (in Download/ with the prefix below)' : ''}.</div>
                         </div>
                         <input id="merged-auto-dl" type="checkbox" ${mergedAuto ? 'checked' : ''} class="w-4 h-4 accent-primary shrink-0">
                     </label>
                     <div class="flex items-center gap-2 pt-2 border-t border-white/10">
-                        <input id="merged-dir-input" type="text" value="${escapeHtml(mergedFolder)}" placeholder="Pictures/Dreamfield-Studio/Merged" class="flex-1 min-w-0 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-primary/60">
+                        <input id="merged-dir-input" type="text" value="${escapeHtml(mergedFolder)}" placeholder="${isMobilePwa ? 'Merged' : 'Pictures/Dreamfield-Studio/Merged'}" class="flex-1 min-w-0 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-primary/60">
                         <button id="merged-dir-save" type="button" class="px-3.5 py-2 rounded-xl bg-primary text-black font-black text-xs hover:brightness-110 shrink-0">Save</button>
                     </div>
-                    <div id="merged-dir-status" class="text-[11px] text-emerald-300/90 font-mono">Merged folder: ${escapeHtml(mergedDirName || mergedFolder)}</div>
-                    ${!isCap ? `
+                    <div id="merged-dir-status" class="text-[11px] text-emerald-300/90 font-mono">${isMobilePwa ? `Saves to Download/ with prefix: ${escapeHtml(mergedFolder.split('/').filter(Boolean).pop() || 'Merged')}_...jpg` : `Merged folder: ${escapeHtml(mergedDirName || mergedFolder)}`}</div>
+                    ${!isCap && !isMobilePwa ? `
                         <div class="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
                             <span class="text-[11px] text-white/55">Desktop Chrome/Edge session folder for merged images</span>
                             <button id="merged-pick-dir" type="button" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] shrink-0">Choose Merged Folder</button>
@@ -525,17 +528,17 @@ export function SettingsModal(onClose, initialTab = 'api') {
                 </div>
 
                 <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-3">
-                    ${!isCap ? `
+                    ${!isCap && !isMobilePwa ? `
                         <div class="flex items-center justify-between gap-2">
                             <div class="min-w-0">
                                 <div class="font-bold text-white">Desktop Browser Folder Picker (File System Access API)</div>
-                                <div id="web-dir-label" class="text-[11px] text-white/45 mt-0.5">${dirName ? `Selected: ${escapeHtml(dirName)}` : (isMobile ? 'Not supported on mobile browsers — downloads go to default Download folder' : 'No folder selected yet')}</div>
+                                <div id="web-dir-label" class="text-[11px] text-white/45 mt-0.5">${dirName ? `Selected: ${escapeHtml(dirName)}` : 'No folder selected yet'}</div>
                             </div>
                             <button id="web-pick-dir" type="button" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold shrink-0">Choose Folder</button>
                         </div>
                         <div class="text-[11px] text-red-300 hidden" id="web-dir-err"></div>
                     ` : ''}
-                    <label class="flex items-center justify-between ${!isCap ? 'pt-3 border-t border-white/10' : ''} cursor-pointer gap-3">
+                    <label class="flex items-center justify-between ${!isCap && !isMobilePwa ? 'pt-3 border-t border-white/10' : ''} cursor-pointer gap-3">
                         <span class="font-bold text-white">Auto-trigger safe download when generation completes</span>
                         <input id="web-auto-dl" type="checkbox" ${webAuto ? 'checked' : ''} class="w-4 h-4 accent-primary shrink-0">
                     </label>
