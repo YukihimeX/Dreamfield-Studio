@@ -1,5 +1,17 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.11
+
+### 🔌 Custom API Live Sync (Kinovi) & Video Studio Support
+- **Fixed `Synced 0 models` for Kinovi & Custom APIs (`src/lib/providers/customApiClient.js`)**:
+  - Updated `normalizeCustomModelEntry()` and `extractModelsListFromResponse()` to parse `modelId`, `label`, `mediaType`, `category`, top-level arrays, and nested `{ data / models / items / results / list }` responses.
+  - Added automatic `hasMore` pagination (`limit=200`), fallback probing of `/v1/models` and `/api/v1/models`, and merging with any manually added comma-separated model IDs.
+- **Custom API Providers in Video Studio (`src/lib/providers/index.js`, `src/components/VideoStudio.js`)**:
+  - Removed the `!p.isCustom` filter so custom providers like **Kinovi** appear in **Video Studio** provider tabs and work with **↻ Sync**.
+  - Added custom provider video models to `getUnifiedVideoModels()` and wired `generateCustomVideo()` (supporting Kinovi's `/jobs/createTask` & `/jobs/recordInfo`, generic `async-poll`, and `/videos/generations`).
+
+---
+
 ## v2.3.10
 
 ### 🖼️ Fixed Browser/PWA Binary Ref Uploads & Full-Res Variant / Reuse Identity Lock

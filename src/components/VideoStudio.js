@@ -815,12 +815,12 @@ export function VideoStudio() {
         e.stopPropagation();
         if (activePopover === 'model') { closePopover(); return; }
         activePopover = 'model';
-        const providers = getAllProviders().filter((p) => !p.isCustom);
+        const providers = getAllProviders();
         popover.innerHTML = `
             <div class="flex flex-col gap-2.5 max-h-[65vh]">
                 <div class="flex items-center gap-2">
                     <input id="vmp-search" type="text" placeholder="Search video models (Seedance, HappyWan, Kling, Wan, Veo, Ref2V)..." value="${escapeHtml(state.pickerSearch)}" class="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-primary/60">
-                    <button id="vmp-sync" type="button" class="px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-primary whitespace-nowrap" title="Sync Live Models from Muapi, WaveSpeed, or Siray">↻ Sync</button>
+                    <button id="vmp-sync" type="button" class="px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-primary whitespace-nowrap" title="Sync Live Models from Muapi, WaveSpeed, Siray, or Custom API">↻ Sync</button>
                 </div>
                 <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
                     <button type="button" data-p="all" class="vmp-tab px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap">All</button>
@@ -921,8 +921,8 @@ export function VideoStudio() {
         popover.querySelector('#vmp-sync').onclick = async (ev) => {
             const btn = ev.currentTarget;
             const target = state.pickerProviderTab !== 'all' ? state.pickerProviderTab : state.provider;
-            if (!['muapi', 'wavespeed', 'siray'].includes(target)) {
-                alert('Choose Muapi.ai, WaveSpeedAI, or Siray.ai tab to sync live models.');
+            if (!['muapi', 'wavespeed', 'siray'].includes(target) && !String(target || '').startsWith('custom_')) {
+                alert('Choose Muapi.ai, WaveSpeedAI, Siray.ai, or a Custom API tab to sync live models.');
                 return;
             }
             btn.textContent = 'Syncing...';

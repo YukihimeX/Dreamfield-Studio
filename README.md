@@ -4,9 +4,13 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.10`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.11`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.11`
+- **Custom API Live Model Sync Fix (Kinovi & Other REST APIs)**: Fixed `Synced 0 models` caused by custom APIs returning `modelId`/`label`/`mediaType` (e.g. Kinovi's `{ models: [{ modelId, label, mediaType }], hasMore }`) or nested JSON structures, added automatic pagination + `/v1/models` & `/api/v1/models` fallback, and preserved manually added model IDs.
+- **Custom API Providers in Video Studio**: Exposed all Custom API Providers (such as Kinovi) in **Video Studio** model picker tabs, enabled **↻ Sync** for custom providers in Video Studio, and added `generateCustomVideo()` with Kinovi `createTask`/`recordInfo` + generic async-poll & `/videos/generations` support.
 
 ### ✨ Highlights in `v2.3.10`
 - **Fixed WaveSpeed Binary Uploads in Browser / PWA (`httpClient.js`)**: Browser `fetch()` now decodes `bodyEncoding: 'base64'` into raw `Uint8Array` bytes so WaveSpeed signed PUT uploads upload valid full-resolution images and return real reusable `https://` URLs.

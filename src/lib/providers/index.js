@@ -20,7 +20,13 @@ import {
     syncWavespeedModels,
 } from './wavespeedClient.js';
 import { getSirayModels, generateSirayImage, generateSirayVideo, uploadSirayFile, syncSirayModels } from './sirayClient.js';
-import { generateCustomImage, uploadCustomFile, syncCustomProviderModels } from './customApiClient.js';
+import {
+    generateCustomImage,
+    generateCustomVideo,
+    uploadCustomFile,
+    syncCustomProviderModels,
+    normalizeCustomModelEntry,
+} from './customApiClient.js';
 import { fileToDataUrl } from './httpClient.js';
 
 export const BUILTIN_PROVIDERS = [
@@ -189,24 +195,25 @@ export function getUnifiedImageModels({ providerFilter = 'all' } = {}) {
         });
     }
 
-    // Custom providers
+    // Custom providers (image + untagged manual models)
     getCustomProviders().forEach((cp) => {
         if (cp.enabled === false) return;
         if (providerFilter !== 'all' && providerFilter !== cp.id) return;
-        const cpModels = cp.models?.length ? cp.models : [{ id: 'gpt-image-1', name: 'Default Model (edit in Settings)', mode: 't2i' }];
-        cpModels.forEach((m) => {
-            const id = typeof m === 'string' ? m : m.id;
-            const name = typeof m === 'string' ? m : (m.name || m.id);
-            const mode = typeof m === 'string' ? 't2i' : (m.mode || 't2i');
+        const cpModels = cp.models?.length ? cp.models : [{ id: 'gpt-image-1', name: 'Default Model (edit in Settings)', mode: 't2i', mediaType: 'image' }];
+        cpModels.forEach((raw) => {
+            const m = normalizeCustomModelEntry(raw);
+            if (!m) return;
+            if (m.mediaType === 'video' || m.mediaType === 'audio' || m.mediaType === 'lipsync') return;
             models.push({
-                key: `${cp.id}::${id}`,
-                id,
-                name,
+                key: `${cp.id}::${m.id}`,
+                id: m.id,
+                name: m.name,
                 provider: cp.id,
                 providerName: cp.name,
-                mode,
+                mode: m.mode === 'i2i' ? 'i2i' : 't2i',
                 supportsBoth: true,
                 family: cp.protocol || 'custom',
+                price: m.price,
                 aspectRatios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'],
                 resolutions: ['standard', 'hd'],
                 maxImages: 4,
@@ -359,6 +366,41 @@ export function getUnifiedVideoModels({ providerFilter = 'all' } = {}) {
             });
         });
     }
+
+    // Custom providers (video models + fallback manual models when provider is selected)
+    getCustomProviders().forEach((cp) => {
+        if (cp.enabled === false) return;
+        if (providerFilter !== 'all' && providerFilter !== cp.id) return;
+        const normalizedList = (Array.isArray(cp.models) ? cp.models : [])
+            .map(normalizeCustomModelEntry)
+            .filter(Boolean);
+        const explicitVideos = normalizedList.filter((m) =>
+            m.mediaType === 'video' || ['t2v', 'i2v', 'ref2v'].includes(m.mode)
+        );
+        // If user manually added comma-separated IDs without video keywords, still surface them when browsing that provider tab
+        const toInclude = explicitVideos.length > 0
+            ? explicitVideos
+            : (providerFilter === cp.id ? normalizedList : []);
+        toInclude.forEach((m) => {
+            const vMode = ['t2v', 'i2v', 'ref2v'].includes(m.mode) ? m.mode : 't2v';
+            models.push({
+                key: `${cp.id}::${vMode}::${m.id}`,
+                id: m.id,
+                name: m.name,
+                provider: cp.id,
+                providerName: cp.name,
+                mode: vMode,
+                family: cp.protocol || 'custom',
+                price: m.price,
+                supportsAudio: Boolean(m.supportsAudio),
+                supportsMultiRef: Boolean(m.supportsMultiRef) || vMode === 'ref2v',
+                maxImages: (Boolean(m.supportsMultiRef) || vMode === 'ref2v') ? 9 : 1,
+                aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+                durations: [5, 10, 15],
+                resolutions: ['480p', '720p', '1080p'],
+            });
+        });
+    });
 
     if (isLocalAIAvailable() && (providerFilter === 'all' || providerFilter === 'local')) {
         [...localT2VModels.map((m) => ({ ...m, mode: 't2v' })), ...localI2VModels.map((m) => ({ ...m, mode: 'i2v' }))].forEach((m) => {
@@ -686,6 +728,7 @@ export async function generateVideoUnified(params) {
     const provider = params.provider || 'muapi';
     if (provider === 'wavespeed') return generateWavespeedVideo(params);
     if (provider === 'siray') return generateSirayVideo(params);
+    if (provider.startsWith('custom_')) return generateCustomVideo(provider, params);
     if (provider === 'local') {
         const unsub = localAI.onProgress((p) => params.onProgress?.(p));
         try {

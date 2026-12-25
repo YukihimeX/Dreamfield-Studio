@@ -906,6 +906,77 @@ test('Core UI studio components link cleanly via ESM without missing imports', a
     assert.equal(typeof cinema.CinemaStudio, 'function');
 });
 
+test('customApiClient parses Kinovi modelId/label/mediaType responses and exposes video models in Video Studio', async () => {
+    const {
+        extractModelsListFromResponse,
+        normalizeCustomModelEntry,
+        syncCustomProviderModels,
+    } = await import('../src/lib/providers/customApiClient.js');
+    const { saveCustomProvider } = await import('../src/lib/providers/providerStore.js');
+    const { getUnifiedImageModels, getUnifiedVideoModels } = await import('../src/lib/providers/index.js');
+
+    const kinoviSample = {
+        models: [
+            { modelId: 'seedance2-5', label: 'Seedance 2.5', mediaType: 'video', category: 'reference-to-video' },
+            { modelId: 'seedream-5.0-pro', label: 'Seedream 5.0 Pro', mediaType: 'image', category: 'text-to-image' },
+        ],
+        total: 2,
+        limit: 200,
+        offset: 0,
+        hasMore: false,
+    };
+
+    const raw = extractModelsListFromResponse(kinoviSample);
+    assert.equal(raw.length, 2);
+    const normVid = normalizeCustomModelEntry(raw[0]);
+    assert.equal(normVid.id, 'seedance2-5');
+    assert.equal(normVid.name, 'Seedance 2.5');
+    assert.equal(normVid.mediaType, 'video');
+    assert.equal(normVid.mode, 'ref2v');
+
+    const prevLS = globalThis.localStorage;
+    const prevFetch = globalThis.fetch;
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    globalThis.fetch = async () => ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Map(),
+        text: async () => JSON.stringify(kinoviSample),
+    });
+    try {
+        const saved = saveCustomProvider({
+            id: 'custom_kinovi_test',
+            name: 'Kinovi',
+            baseUrl: 'https://kinovi.ai/api/v1',
+            apiKey: 'test-key',
+            protocol: 'async-poll',
+            models: [],
+        });
+        const synced = await syncCustomProviderModels(saved.id);
+        assert.equal(synced.length, 2);
+
+        const vidModels = getUnifiedVideoModels({ providerFilter: saved.id });
+        assert.equal(vidModels.length, 1);
+        assert.equal(vidModels[0].id, 'seedance2-5');
+        assert.equal(vidModels[0].providerName, 'Kinovi');
+
+        const imgModels = getUnifiedImageModels({ providerFilter: saved.id });
+        assert.equal(imgModels.length, 1);
+        assert.equal(imgModels[0].id, 'seedream-5.0-pro');
+    } finally {
+        globalThis.fetch = prevFetch;
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
+
+
 
 
 
