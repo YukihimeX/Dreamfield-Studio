@@ -4,9 +4,13 @@
 
 ---
 
-## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.11`)
+## 🚀 What's New in This Fork (`Dreamfield-Studio v2.3.12`)
 
 Compared to upstream `Open-Generative-AI`, this fork rebrands the software to **Dreamfield-Studio** and introduces major workflow, provider, account sync, voice/lip-sync, storage, and packaging upgrades. See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full changelog.
+
+### ✨ Highlights in `v2.3.12`
+- **Full `fal.ai` Queue API Compatibility**: Added `Authorization: Key <key> (fal.ai)` auth header mode, a 1-click **⚡ fal.ai Preset** in **Settings → Custom API Providers**, live model catalog sync via `https://api.fal.ai/v1/models` (with cursor pagination & `endpoint_id` / `metadata` parsing), and native fal.ai queue polling (`POST https://queue.fal.run/{endpoint_id}` → poll `status_url` → fetch final media from `GET response_url`) for both **Image Studio** and **Video Studio**.
+- **Video Duration Up to 45s + Custom Length (`1–45s`)**: Raised Video Studio duration presets up to `45s` (`5s, 10s, 15s, 20s, 30s, 45s`) plus a **Custom (1–45s)...** numeric input for long-form models like Kling 4.5.
 
 ### ✨ Highlights in `v2.3.11`
 - **Custom API Live Model Sync Fix (Kinovi & Other REST APIs)**: Fixed `Synced 0 models` caused by custom APIs returning `modelId`/`label`/`mediaType` (e.g. Kinovi's `{ models: [{ modelId, label, mediaType }], hasMore }`) or nested JSON structures, added automatic pagination + `/v1/models` & `/api/v1/models` fallback, and preserved manually added model IDs.

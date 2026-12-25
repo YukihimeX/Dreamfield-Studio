@@ -976,10 +976,170 @@ test('customApiClient parses Kinovi modelId/label/mediaType responses and expose
     }
 });
 
+test('customApiClient supports fal.ai Authorization: Key header, model catalog sync, and queue status_url -> response_url polling', async () => {
+    const {
+        buildCustomHeaders,
+        normalizeCustomModelEntry,
+        syncCustomProviderModels,
+        generateCustomImage,
+        generateCustomVideo,
+    } = await import('../src/lib/providers/customApiClient.js');
+    const { saveCustomProvider } = await import('../src/lib/providers/providerStore.js');
 
+    // 1. Auth header: Authorization: Key <apiKey>
+    const headers = buildCustomHeaders({ authType: 'key', apiKey: 'fal-secret-key' });
+    assert.equal(headers.Authorization, 'Key fal-secret-key');
 
+    // 2. Model normalization from fal.ai /v1/models format
+    const normImg = normalizeCustomModelEntry({
+        endpoint_id: 'fal-ai/flux/dev',
+        metadata: { display_name: 'FLUX.1 [dev]', category: 'text-to-image' },
+    });
+    assert.equal(normImg.id, 'fal-ai/flux/dev');
+    assert.equal(normImg.name, 'FLUX.1 [dev]');
+    assert.equal(normImg.mediaType, 'image');
+    assert.equal(normImg.mode, 't2i');
 
+    const normVid = normalizeCustomModelEntry({
+        endpoint_id: 'fal-ai/kling-video/v2/master/text-to-video',
+        metadata: { display_name: 'Kling 2 Master T2V', category: 'text-to-video' },
+    });
+    assert.equal(normVid.id, 'fal-ai/kling-video/v2/master/text-to-video');
+    assert.equal(normVid.mediaType, 'video');
+    assert.equal(normVid.mode, 't2v');
 
+    // 3. End-to-end mock: sync from api.fal.ai/v1/models + image/video queue submit -> status_url -> response_url
+    const prevLS = globalThis.localStorage;
+    const prevFetch = globalThis.fetch;
+    const store = new Map();
+    const seenRequests = [];
+    globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+    };
+    globalThis.fetch = async (url, opts = {}) => {
+        seenRequests.push({ url, method: opts.method || 'GET', auth: opts.headers?.Authorization, body: opts.body });
+        if (url.startsWith('https://api.fal.ai/v1/models')) {
+            return {
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                headers: new Map(),
+                text: async () => JSON.stringify({
+                    models: [
+                        { endpoint_id: 'fal-ai/flux/dev', metadata: { display_name: 'FLUX.1 [dev]', category: 'text-to-image' } },
+                        { endpoint_id: 'fal-ai/kling-video/v2/master/text-to-video', metadata: { display_name: 'Kling 2 Master', category: 'text-to-video' } },
+                    ],
+                    has_more: false,
+                    next_cursor: null,
+                }),
+            };
+        }
+        if (url === 'https://queue.fal.run/fal-ai/flux/dev') {
+            return {
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                headers: new Map(),
+                text: async () => JSON.stringify({
+                    request_id: 'req-img-1',
+                    status: 'IN_QUEUE',
+                    status_url: 'https://queue.fal.run/fal-ai/flux/requests/req-img-1/status',
+                    response_url: 'https://queue.fal.run/fal-ai/flux/requests/req-img-1',
+                }),
+            };
+        }
+        if (url === 'https://queue.fal.run/fal-ai/flux/requests/req-img-1/status') {
+            return {
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                headers: new Map(),
+                text: async () => JSON.stringify({ status: 'COMPLETED' }),
+            };
+        }
+        if (url === 'https://queue.fal.run/fal-ai/flux/requests/req-img-1') {
+            return {
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                headers: new Map(),
+                text: async () => JSON.stringify({
+                    images: [{ url: 'https://v3.fal.media/files/output-img.png' }],
+                }),
+            };
+        }
+        if (url === 'https://queue.fal.run/fal-ai/kling-video/v2/master/text-to-video') {
+            return {
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                headers: new Map(),
+                text: async () => JSON.stringify({
+                    request_id: 'req-vid-1',
+                    status: 'IN_QUEUE',
+                    status_url: 'https://queue.fal.run/fal-ai/kling-video/requests/req-vid-1/status',
+                    response_url: 'https://queue.fal.run/fal-ai/kling-video/requests/req-vid-1',
+                }),
+            };
+        }
+        if (url === 'https://queue.fal.run/fal-ai/kling-video/requests/req-vid-1/status') {
+            return {
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                headers: new Map(),
+                text: async () => JSON.stringify({ status: 'COMPLETED' }),
+            };
+        }
+        if (url === 'https://queue.fal.run/fal-ai/kling-video/requests/req-vid-1') {
+            return {
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                headers: new Map(),
+                text: async () => JSON.stringify({
+                    video: { url: 'https://v3.fal.media/files/output-vid.mp4' },
+                }),
+            };
+        }
+        return { ok: false, status: 404, statusText: 'Not Found', headers: new Map(), text: async () => 'not found' };
+    };
+    try {
+        const saved = saveCustomProvider({
+            id: 'custom_fal_test',
+            name: 'fal.ai',
+            baseUrl: 'https://queue.fal.run',
+            apiKey: 'fal-secret-key',
+            protocol: 'async-poll',
+            authType: 'key',
+            models: [],
+        });
 
+        const synced = await syncCustomProviderModels(saved.id);
+        assert.equal(synced.length, 2);
 
+        const imgRes = await generateCustomImage(saved.id, {
+            model: 'fal-ai/flux/dev',
+            prompt: 'cyberpunk portrait',
+        });
+        assert.deepEqual(imgRes.outputs, ['https://v3.fal.media/files/output-img.png']);
 
+        const vidRes = await generateCustomVideo(saved.id, {
+            model: 'fal-ai/kling-video/v2/master/text-to-video',
+            prompt: 'cinematic drone shot',
+            duration: 30,
+        });
+        assert.equal(vidRes.url, 'https://v3.fal.media/files/output-vid.mp4');
+
+        // Verify Authorization: Key was used on queue requests and duration was sent
+        const vidSubmit = seenRequests.find((r) => r.url === 'https://queue.fal.run/fal-ai/kling-video/v2/master/text-to-video');
+        assert.equal(vidSubmit.auth, 'Key fal-secret-key');
+        assert.equal(JSON.parse(vidSubmit.body).duration, '30');
+    } finally {
+        globalThis.fetch = prevFetch;
+        if (prevLS === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = prevLS;
+    }
+});
