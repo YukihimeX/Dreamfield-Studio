@@ -139,58 +139,276 @@ function mapAspectRatioToOpenAISize(ar) {
     return map[ar] || '1024x1024';
 }
 
+const VIDEO_MODEL_HINT_RE = /\b(video|t2v|i2v|ref2v|v2v|veo|kling|sora|runway|luma|pika|hailuo|wan|seedance|vidu|pixverse|ltx|cogvideo|hunyuan-video|mochi|gen-3|gen-4|minimax-video|minimax-h3|happywan|magi-2)\b/i;
+const AUDIO_MODEL_HINT_RE = /\b(audio|tts|speech|music|suno|voice|mmaudio|elevenlabs)\b/i;
+const LIPSYNC_MODEL_HINT_RE = /\b(lipsync|lip-sync|avatar|omnihuman|infinitetalk|latentsync|sync-lipsync)\b/i;
+
+/**
+ * Extracts a model array from varied provider /models JSON responses:
+ * - top-level array `[...]`
+ * - `{ data: [...] }` (OpenAI / WaveSpeed / Siray)
+ * - `{ models: [...] }` (Kinovi / Muapi / Gemini)
+ * - `{ items | results | list: [...] }`
+ * - nested `{ data: { models | items | list | data: [...] } }`
+ */
+export function extractModelsListFromResponse(body) {
+    if (!body) return [];
+    if (Array.isArray(body)) return body;
+    if (typeof body !== 'object') return [];
+
+    const directCandidates = [body.data, body.models, body.items, body.results, body.list];
+    for (const c of directCandidates) {
+        if (Array.isArray(c)) return c;
+    }
+    if (body.data && typeof body.data === 'object') {
+        const nested = [body.data.models, body.data.items, body.data.list, body.data.data, body.data.results];
+        for (const c of nested) {
+            if (Array.isArray(c)) return c;
+        }
+    }
+    return [];
+}
+
+/**
+ * Normalizes a single model entry from any custom API (OpenAI, Kinovi, Muapi-style, etc.).
+ * Handles `id`, `modelId`, `model_id`, `label`, `mediaType`, `category`, and infers video/image/audio modes.
+ */
+export function normalizeCustomModelEntry(m) {
+    if (typeof m === 'string') {
+        const id = m.trim();
+        if (!id) return null;
+        return normalizeCustomModelEntry({ id, name: id });
+    }
+    if (!m || typeof m !== 'object') return null;
+
+    const id = String(m.id || m.modelId || m.model_id || m.slug || m.key || m.name || '').trim();
+    if (!id) return null;
+
+    const name = String(m.label || m.displayName || m.display_name || m.title || m.name || id).trim();
+    const rawMediaType = String(m.mediaType || m.media_type || m.modality || m.type || '').toLowerCase();
+    const category = String(m.category || '').toLowerCase();
+    const hintText = `${id} ${name} ${category}`;
+
+    let mediaType = 'image';
+    if (rawMediaType.includes('video') || category.includes('video') || (!rawMediaType && VIDEO_MODEL_HINT_RE.test(hintText))) {
+        mediaType = 'video';
+    } else if (rawMediaType.includes('lipsync') || LIPSYNC_MODEL_HINT_RE.test(hintText)) {
+        mediaType = 'lipsync';
+    } else if (rawMediaType.includes('audio') || rawMediaType.includes('voice') || category.includes('audio') || (!rawMediaType && AUDIO_MODEL_HINT_RE.test(hintText))) {
+        mediaType = 'audio';
+    } else if (rawMediaType.includes('image') || category.includes('image')) {
+        mediaType = 'image';
+    }
+
+    let mode = m.mode || '';
+    if (!mode) {
+        if (mediaType === 'video') {
+            if (/ref2v|reference|omni|multi/i.test(hintText)) mode = 'ref2v';
+            else if (/i2v|image-to-video|img2vid|extend|animate/i.test(hintText)) mode = 'i2v';
+            else mode = 't2v';
+        } else if (mediaType === 'lipsync') {
+            mode = 'lipsync';
+        } else if (mediaType === 'audio') {
+            mode = 'voice';
+        } else {
+            mode = /edit|i2i|image-to-image|img2img|inpaint|upscale/i.test(hintText) ? 'i2i' : 't2i';
+        }
+    }
+
+    const supportsMultiRef = mediaType === 'video' && (/ref2v|reference|omni|seedance|wan-?3|wan3/i.test(hintText));
+    const supportsAudio = mediaType === 'video' && (/seedance|veo|kling|wan|minimax|vidu|sora|audio|sound/i.test(hintText));
+
+    return {
+        id,
+        name,
+        mediaType,
+        mode,
+        category: m.category || undefined,
+        supportsAudio,
+        supportsMultiRef,
+        ...(typeof m.price === 'number' ? { price: m.price } : {}),
+        ...(typeof m.credits === 'number' ? { credits: m.credits } : {}),
+    };
+}
+
+/**
+ * Extracts video URLs (.mp4/.webm/.mov or explicit video_url/resultUrls/resultJson) from custom API responses.
+ */
+export function extractVideosFromTextOrJson(raw) {
+    const urls = [];
+    const seen = new Set();
+    const push = (u) => {
+        if (!u || typeof u !== 'string') return;
+        const clean = u.trim().replace(/[),.;"']+$/, '');
+        if (!clean || seen.has(clean)) return;
+        seen.add(clean);
+        urls.push(clean);
+    };
+
+    const scanObject = (obj) => {
+        if (!obj || typeof obj !== 'object') return;
+        if (Array.isArray(obj)) {
+            obj.forEach(scanObject);
+            return;
+        }
+        if (typeof obj.resultJson === 'string' && obj.resultJson.trim()) {
+            try { scanObject(JSON.parse(obj.resultJson)); } catch (_) { scanText(obj.resultJson); }
+        }
+        for (const key of ['video_url', 'videoUrl', 'url', 'download_url']) {
+            if (typeof obj[key] === 'string' && /^https?:\/\//i.test(obj[key])) push(obj[key]);
+        }
+        if (obj.video?.url) push(obj.video.url);
+        for (const arrKey of ['resultUrls', 'videos', 'outputs', 'data', 'choices', 'content']) {
+            if (Array.isArray(obj[arrKey])) {
+                obj[arrKey].forEach((item) => {
+                    if (typeof item === 'string' && /^https?:\/\//i.test(item)) push(item);
+                    else scanObject(item);
+                });
+            }
+        }
+        if (obj.message) scanObject(obj.message);
+        if (obj.delta) scanObject(obj.delta);
+        if (typeof obj.content === 'string') scanText(obj.content);
+    };
+
+    const scanText = (text) => {
+        if (!text || typeof text !== 'string') return;
+        const vidRe = /(https?:\/\/[^\s"'<>()]+\.(?:mp4|webm|mov|m4v)(?:\?[^\s"'<>()]*)?)/gi;
+        let m;
+        while ((m = vidRe.exec(text)) !== null) push(m[1]);
+        if (urls.length === 0) {
+            const anyUrlRe = /(https?:\/\/[^\s"'<>()]+)/gi;
+            while ((m = anyUrlRe.exec(text)) !== null) push(m[1]);
+        }
+    };
+
+    if (typeof raw === 'object' && raw !== null) {
+        scanObject(raw);
+    } else if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        try {
+            scanObject(JSON.parse(trimmed));
+        } catch (_) {
+            scanText(trimmed);
+        }
+    }
+    return urls;
+}
+
+function buildModelSyncCandidateUrls(baseUrl) {
+    const clean = String(baseUrl || '').replace(/\/+$/, '');
+    const candidates = [`${clean}/models`];
+    if (!/\/v\d+$/i.test(clean)) {
+        candidates.push(`${clean}/v1/models`, `${clean}/api/v1/models`);
+    }
+    return candidates;
+}
+
 export async function syncCustomProviderModels(providerId) {
     const provider = getCustomProviders().find((p) => p.id === providerId);
     if (!provider) throw new Error('Custom provider not found.');
     if (!provider.baseUrl) throw new Error('Base URL is required.');
 
-    const url = `${provider.baseUrl.replace(/\/+$/, '')}/models`;
-    const resp = await httpRequest({
-        url,
-        method: 'GET',
-        headers: buildCustomHeaders(provider),
-        timeoutMs: 30_000,
-    });
-    const body = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-        throw new Error(body?.error?.message || body?.message || `Failed fetching /models (HTTP ${resp.status})`);
+    const headers = buildCustomHeaders(provider);
+    const candidates = buildModelSyncCandidateUrls(provider.baseUrl);
+    let lastError = null;
+    let collected = [];
+
+    for (const baseEndpoint of candidates) {
+        try {
+            // Try paginated fetch (works with Kinovi ?limit=200&offset=0 and OpenAI /models)
+            let offset = 0;
+            const limit = 200;
+            let pageModels = [];
+            let endpointOk = false;
+
+            for (let page = 0; page < 5; page++) {
+                const reqUrl = page === 0 ? `${baseEndpoint}?limit=${limit}&offset=0` : `${baseEndpoint}?limit=${limit}&offset=${offset}`;
+                let resp = await httpRequest({ url: reqUrl, method: 'GET', headers, timeoutMs: 30_000 });
+                // Some strict OpenAI-compatible servers reject query params on /models; retry bare URL once
+                if (!resp.ok && page === 0 && (resp.status === 400 || resp.status === 422)) {
+                    resp = await httpRequest({ url: baseEndpoint, method: 'GET', headers, timeoutMs: 30_000 });
+                }
+                const body = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    lastError = new Error(body?.error?.message || body?.message || `Failed fetching ${baseEndpoint} (HTTP ${resp.status})`);
+                    break;
+                }
+                endpointOk = true;
+                const rawList = extractModelsListFromResponse(body);
+                const normalized = rawList.map(normalizeCustomModelEntry).filter(Boolean);
+                pageModels.push(...normalized);
+
+                const hasMore = Boolean(body?.hasMore || body?.has_more) && rawList.length > 0;
+                if (!hasMore) break;
+                offset += rawList.length;
+            }
+
+            if (endpointOk && pageModels.length > 0) {
+                collected = pageModels;
+                break;
+            }
+        } catch (err) {
+            lastError = err;
+        }
     }
 
-    const rawList = Array.isArray(body.data) ? body.data : (Array.isArray(body.models) ? body.models : []);
-    const models = rawList.map((m) => {
-        const id = typeof m === 'string' ? m : (m.id || m.model_id || m.name);
-        return {
-            id,
-            name: m.name || id,
-            mode: /edit|i2i/i.test(id) ? 'i2i' : 't2i',
-        };
-    }).filter((m) => Boolean(m.id));
-
-    if (models.length > 0) {
-        saveCustomProvider({ ...provider, models });
+    if (collected.length === 0 && lastError) {
+        throw lastError;
     }
-    return models;
+
+    // Deduplicate by id while preserving any manually-added models not returned by /models
+    const byId = new Map();
+    for (const m of collected) {
+        if (!byId.has(m.id)) byId.set(m.id, m);
+    }
+    if (Array.isArray(provider.models)) {
+        for (const existing of provider.models) {
+            const norm = normalizeCustomModelEntry(existing);
+            if (norm && !byId.has(norm.id)) {
+                byId.set(norm.id, norm);
+            }
+        }
+    }
+    const mergedModels = Array.from(byId.values());
+
+    if (collected.length > 0) {
+        saveCustomProvider({ ...provider, models: mergedModels });
+    }
+    return collected;
 }
 
 export async function testCustomProvider(provider) {
     const baseUrl = String(provider.baseUrl || '').replace(/\/+$/, '');
     if (!baseUrl) throw new Error('Enter a Base URL first.');
-    const resp = await httpRequest({
-        url: `${baseUrl}/models`,
-        method: 'GET',
-        headers: buildCustomHeaders(provider),
-        timeoutMs: 15_000,
-    });
-    const text = await resp.text();
-    if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}: ${text.slice(0, 160)}`);
+    const headers = buildCustomHeaders(provider);
+    const candidates = buildModelSyncCandidateUrls(baseUrl);
+    let lastError = null;
+
+    for (const endpoint of candidates) {
+        try {
+            const resp = await httpRequest({
+                url: endpoint,
+                method: 'GET',
+                headers,
+                timeoutMs: 15_000,
+            });
+            const text = await resp.text();
+            if (!resp.ok) {
+                lastError = new Error(`HTTP ${resp.status}: ${text.slice(0, 160)}`);
+                continue;
+            }
+            let count = 0;
+            try {
+                const json = JSON.parse(text);
+                count = extractModelsListFromResponse(json).length;
+            } catch (_) { /* ok */ }
+            return { ok: true, status: resp.status, modelCount: count };
+        } catch (err) {
+            lastError = err;
+        }
     }
-    let count = 0;
-    try {
-        const json = JSON.parse(text);
-        count = (json.data || json.models || []).length;
-    } catch (_) { /* ok */ }
-    return { ok: true, status: resp.status, modelCount: count };
+    throw lastError || new Error('Failed to reach /models endpoint.');
 }
 
 export async function uploadCustomFile(file) {
@@ -298,11 +516,11 @@ export async function generateCustomImage(providerId, params) {
 
         const parsed = JSON.parse(text || '{}');
         const data = parsed.data || parsed;
-        const taskId = data.task_id || data.request_id || data.id;
+        const taskId = data.taskId || data.task_id || data.request_id || data.id;
         if (!taskId) throw new Error('Custom async API returned neither images nor a task ID.');
 
         const pollTemplate = provider.pollPath || '/predictions/{id}/result';
-        const pollPath = pollTemplate.replace('{id}', encodeURIComponent(taskId)).replace('{task_id}', encodeURIComponent(taskId));
+        const pollPath = pollTemplate.replace('{id}', encodeURIComponent(taskId)).replace('{task_id}', encodeURIComponent(taskId)).replace('{taskId}', encodeURIComponent(taskId));
         const pollUrl = pollPath.startsWith('http') ? pollPath : `${baseUrl}${pollPath.startsWith('/') ? '' : '/'}${pollPath}`;
 
         for (let i = 0; i < 200; i++) {
@@ -312,15 +530,15 @@ export async function generateCustomImage(providerId, params) {
             if (!pollResp.ok) throw new Error(`Custom poll error (${pollResp.status}): ${pollText.slice(0, 180)}`);
             const pollJson = JSON.parse(pollText || '{}');
             const pData = pollJson.data || pollJson;
-            const st = String(pData.status || '').toLowerCase();
+            const st = String(pData.status || pData.state || '').toLowerCase();
             params.onProgress?.({ status: st || 'processing' });
             if (['completed', 'succeeded', 'success'].includes(st)) {
                 const imgs = extractImagesFromTextOrJson(pData);
                 if (!imgs.length) throw new Error('Custom async task completed with no image URL.');
                 return { id: taskId, url: imgs[0], outputs: imgs };
             }
-            if (['failed', 'failure', 'error', 'cancelled'].includes(st)) {
-                throw new Error(pData.error || pData.message || `Custom task ${st}`);
+            if (['failed', 'fail', 'failure', 'error', 'cancelled'].includes(st)) {
+                throw new Error(pData.failMsg || pData.error || pData.message || `Custom task ${st}`);
             }
         }
         throw new Error('Custom async task timed out.');
@@ -362,3 +580,94 @@ export async function generateCustomImage(providerId, params) {
         outputs: extracted,
     };
 }
+
+export async function generateCustomVideo(providerId, params) {
+    const provider = getCustomProviders().find((p) => p.id === providerId);
+    if (!provider) throw new Error(`Custom provider "${providerId}" not found.`);
+    if (!provider.baseUrl) throw new Error(`Custom provider "${provider.name}" has no Base URL.`);
+
+    const baseUrl = provider.baseUrl.replace(/\/+$/, '');
+    const headers = buildCustomHeaders(provider);
+    const images = Array.isArray(params.images_list) && params.images_list.length
+        ? params.images_list.filter(Boolean)
+        : (params.image_url ? [params.image_url] : []);
+    const videos = Array.isArray(params.videos_list) ? params.videos_list.filter(Boolean) : [];
+    const audios = Array.isArray(params.audios_list) ? params.audios_list.filter(Boolean) : [];
+    const isKinoviStyle = /kinovi/i.test(`${provider.name || ''} ${baseUrl}`) || /createTask/i.test(provider.submitPath || '');
+
+    // Build payload compatible with Kinovi (/jobs/createTask), generic async-poll, or OpenAI-style /videos/generations
+    const submitPath = provider.submitPath
+        ? provider.submitPath.replace('{model}', params.model)
+        : (isKinoviStyle ? '/jobs/createTask' : (provider.protocol === 'async-poll' ? '/{model}'.replace('{model}', params.model) : '/videos/generations'));
+    const submitUrl = submitPath.startsWith('http') ? submitPath : `${baseUrl}${submitPath.startsWith('/') ? '' : '/'}${submitPath}`;
+
+    const inputFields = {
+        prompt: params.prompt || '',
+        ...(params.aspect_ratio ? { aspect_ratio: params.aspect_ratio } : {}),
+        ...(params.duration ? { duration: Number(params.duration) } : {}),
+        ...(params.resolution ? { resolution: params.resolution } : {}),
+        ...(typeof (params.enable_audio ?? params.generate_audio) === 'boolean'
+            ? { generate_audio: Boolean(params.enable_audio ?? params.generate_audio), enable_audio: Boolean(params.enable_audio ?? params.generate_audio) }
+            : {}),
+        ...(images.length > 0 ? { imageUrls: images, images, image_url: images[0], image: images[0] } : {}),
+        ...(params.last_image ? { last_image: params.last_image } : {}),
+        ...(videos.length > 0 ? { videoUrls: videos, videos } : {}),
+        ...(audios.length > 0 ? { audioUrls: audios, audios } : {}),
+    };
+
+    const payload = isKinoviStyle
+        ? { model: params.model, input: inputFields, ...(provider.extraBody || {}) }
+        : { model: params.model, ...inputFields, enable_safety_checker: Boolean(params.enable_safety_checker), ...(provider.extraBody || {}) };
+
+    params.onProgress?.({ status: 'submitting' });
+    const resp = await httpRequest({
+        url: submitUrl,
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: params.signal,
+        timeoutMs: 180_000,
+    });
+    const text = await resp.text();
+    if (!resp.ok) throw new Error(`Custom Video API error (${resp.status}): ${text.slice(0, 220)}`);
+
+    const immediate = extractVideosFromTextOrJson(text);
+    if (immediate.length > 0) {
+        return { id: `custom_vid_${Date.now().toString(36)}`, url: immediate[0], outputs: immediate };
+    }
+
+    const parsed = JSON.parse(text || '{}');
+    const data = parsed.data || parsed;
+    const taskId = data.taskId || data.task_id || data.request_id || data.id;
+    if (!taskId) {
+        throw new Error(`No video URL or task ID returned by ${provider.name}.`);
+    }
+
+    const pollTemplate = provider.pollPath || (isKinoviStyle ? '/jobs/recordInfo?taskId={id}' : '/predictions/{id}/result');
+    const pollPath = pollTemplate
+        .replace('{id}', encodeURIComponent(taskId))
+        .replace('{task_id}', encodeURIComponent(taskId))
+        .replace('{taskId}', encodeURIComponent(taskId));
+    const pollUrl = pollPath.startsWith('http') ? pollPath : `${baseUrl}${pollPath.startsWith('/') ? '' : '/'}${pollPath}`;
+
+    for (let i = 0; i < 240; i++) {
+        await sleep(2500, params.signal);
+        const pollResp = await httpRequest({ url: pollUrl, method: 'GET', headers, signal: params.signal });
+        const pollText = await pollResp.text();
+        if (!pollResp.ok) throw new Error(`Custom video poll error (${pollResp.status}): ${pollText.slice(0, 180)}`);
+        const pollJson = JSON.parse(pollText || '{}');
+        const pData = pollJson.data || pollJson;
+        const st = String(pData.status || pData.state || '').toLowerCase();
+        params.onProgress?.({ status: st || 'processing' });
+        if (['completed', 'succeeded', 'success'].includes(st)) {
+            const vids = extractVideosFromTextOrJson(pData);
+            if (!vids.length) throw new Error('Custom video task completed with no video URL.');
+            return { id: taskId, url: vids[0], outputs: vids };
+        }
+        if (['failed', 'fail', 'failure', 'error', 'cancelled'].includes(st)) {
+            throw new Error(pData.failMsg || pData.error || pData.message || `Custom video task ${st}`);
+        }
+    }
+    throw new Error('Custom video task timed out.');
+}
+
