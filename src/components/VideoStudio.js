@@ -133,7 +133,10 @@ export function VideoStudio() {
         if (!ars.includes(state.aspectRatio)) state.aspectRatio = ars[0];
 
         const durs = modelObj.durations || [];
-        if (durs.length && !durs.includes(Number(state.duration))) state.duration = durs[0];
+        const curDur = Number(state.duration);
+        if (!Number.isFinite(curDur) || curDur < 1 || curDur > MAX_VIDEO_DURATION) {
+            state.duration = durs[0] || 5;
+        }
 
         const resList = modelObj.resolutions || [];
         if (resList.length && !resList.includes(state.resolution)) state.resolution = resList[0];
@@ -391,9 +394,36 @@ export function VideoStudio() {
     arBtn.className = 'flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white/85 transition-all';
     arBtn.innerHTML = `<span id="v-ar-icon" class="text-primary flex items-center"></span><span id="v-ar-label">16:9</span>`;
 
+    const MAX_VIDEO_DURATION = 45;
     const durSelect = document.createElement('select');
+    durSelect.id = 'v-dur-select';
     durSelect.className = 'bg-[#14141e] border border-white/10 rounded-xl px-2.5 py-2 text-xs font-bold text-white cursor-pointer';
-    durSelect.onchange = (e) => { state.duration = Number(e.target.value); syncUI(); schedulePersist(); };
+
+    const customDurWrap = document.createElement('div');
+    customDurWrap.id = 'v-dur-custom-wrap';
+    customDurWrap.className = 'hidden items-center gap-1 bg-[#14141e] border border-primary/40 rounded-xl px-2 py-1.5';
+    customDurWrap.innerHTML = `<input id="v-dur-custom-input" type="number" min="1" max="${MAX_VIDEO_DURATION}" step="1" class="w-11 bg-transparent text-xs font-black text-white text-center focus:outline-none" title="Custom video duration (1–${MAX_VIDEO_DURATION}s)"><span class="text-[10px] font-bold text-white/50">s</span>`;
+    const customDurInput = customDurWrap.querySelector('#v-dur-custom-input');
+    customDurInput.onchange = (e) => {
+        const clamped = Math.max(1, Math.min(MAX_VIDEO_DURATION, Math.round(Number(e.target.value) || 5)));
+        state.duration = clamped;
+        customDurInput.value = String(clamped);
+        syncUI();
+        schedulePersist();
+    };
+    durSelect.onchange = (e) => {
+        if (e.target.value === 'custom') {
+            customDurWrap.classList.remove('hidden');
+            customDurWrap.classList.add('flex');
+            customDurInput.value = String(Math.max(1, Math.min(MAX_VIDEO_DURATION, Number(state.duration) || 15)));
+            customDurInput.focus();
+            customDurInput.select();
+            return;
+        }
+        state.duration = Math.max(1, Math.min(MAX_VIDEO_DURATION, Number(e.target.value) || 5));
+        syncUI();
+        schedulePersist();
+    };
 
     const resSelect = document.createElement('select');
     resSelect.className = 'bg-[#14141e] border border-white/10 rounded-xl px-2.5 py-2 text-xs font-bold text-white cursor-pointer';
@@ -424,6 +454,7 @@ export function VideoStudio() {
     leftControls.appendChild(modelBtn);
     leftControls.appendChild(arBtn);
     leftControls.appendChild(durSelect);
+    leftControls.appendChild(customDurWrap);
     leftControls.appendChild(resSelect);
     leftControls.appendChild(audioLabel);
     leftControls.appendChild(safetyLabel);
@@ -677,11 +708,26 @@ export function VideoStudio() {
         if (arIconEl) arIconEl.innerHTML = renderAspectRatioIcon(state.aspectRatio, { size: 13 });
         if (arLblEl) arLblEl.textContent = state.aspectRatio;
 
-        const durs = m?.durations || [];
-        durSelect.classList.toggle('hidden', durs.length === 0);
-        if (durs.length) {
-            durSelect.innerHTML = durs.map((d) => `<option value="${d}">${d}s</option>`).join('');
-            durSelect.value = String(durs.includes(Number(state.duration)) ? state.duration : durs[0]);
+        const baseDurs = m?.durations?.length ? m.durations : [5, 10];
+        const hideDur = m?.provider === 'local' && !(m?.durations?.length);
+        const presetDurs = [...new Set([...baseDurs, 15, 20, 30, 45])]
+            .map((d) => Number(d))
+            .filter((d) => Number.isFinite(d) && d >= 1 && d <= MAX_VIDEO_DURATION)
+            .sort((a, b) => a - b);
+        const curDur = Math.max(1, Math.min(MAX_VIDEO_DURATION, Math.round(Number(state.duration) || presetDurs[0] || 5)));
+        state.duration = curDur;
+        durSelect.classList.toggle('hidden', hideDur);
+        if (!hideDur) {
+            durSelect.innerHTML = presetDurs.map((d) => `<option value="${d}">${d}s</option>`).join('')
+                + `<option value="custom">Custom (1–${MAX_VIDEO_DURATION}s)...</option>`;
+            const isPreset = presetDurs.includes(curDur);
+            durSelect.value = isPreset ? String(curDur) : 'custom';
+            customDurWrap.classList.toggle('hidden', isPreset);
+            customDurWrap.classList.toggle('flex', !isPreset);
+            if (!isPreset) customDurInput.value = String(curDur);
+        } else {
+            customDurWrap.classList.add('hidden');
+            customDurWrap.classList.remove('flex');
         }
 
         const resList = m?.resolutions || [];

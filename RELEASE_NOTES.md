@@ -1,5 +1,18 @@
 # Dreamfield-Studio Release Notes
 
+## v2.3.12
+
+### ⚡ fal.ai Queue API Compatibility & 45s / Custom Video Duration
+- **`fal.ai` Custom API Integration (`src/lib/providers/customApiClient.js`, `src/components/SettingsModal.js`)**:
+  - Added `Authorization: Key <key> (fal.ai)` option to the Custom API Provider **Auth Header** dropdown (`authType: 'key'`).
+  - Added 1-click **⚡ fal.ai Preset** (`https://queue.fal.run`, `Async Submit + Poll REST`, `Authorization: Key`) and **⚡ Kinovi Preset** buttons to the Custom API form.
+  - Added live model syncing against `https://api.fal.ai/v1/models` with `next_cursor` / `has_more` pagination and `endpoint_id` / `metadata.display_name` / `metadata.category` parsing.
+  - Updated `generateCustomImage()` and `generateCustomVideo()` to follow fal.ai's queue lifecycle (`POST https://queue.fal.run/{endpoint_id}` → poll `status_url` until `COMPLETED` → `GET response_url` for final media).
+- **Extended & Custom Video Durations up to 45s (`src/components/VideoStudio.js`, `src/lib/providers/index.js`)**:
+  - Expanded Video Studio duration presets up to `45s` (`5s`, `10s`, `15s`, `20s`, `30s`, `45s`) and added a **Custom (1–45s)...** input so models like Kling 4.5 are no longer capped at `15s`.
+
+---
+
 ## v2.3.11
 
 ### 🔌 Custom API Live Sync (Kinovi) & Video Studio Support

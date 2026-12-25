@@ -53,7 +53,7 @@ export function SettingsModal(onClose, initialTab = 'api') {
     header.innerHTML = `
         <div class="flex items-center gap-2.5">
             <h2 class="text-base font-black text-white m-0">Dreamfield-Studio ${t('settings.title')}</h2>
-            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">v2.3.11</span>
+            <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">v2.3.12</span>
         </div>
         <button id="settings-close-btn" type="button" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center">✕</button>
     `;
@@ -236,46 +236,52 @@ export function SettingsModal(onClose, initialTab = 'api') {
 
                 <!-- Add / Edit Custom Provider Form -->
                 <div class="p-4 rounded-2xl bg-black/40 border border-white/10 flex flex-col gap-3">
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-center justify-between flex-wrap gap-2">
                         <span class="font-black text-white">${editingProvider ? `Editing: ${escapeHtml(editingProvider.name)}` : '+ Add Custom API Provider'}</span>
-                        ${editingProvider ? `<button id="cp-cancel-edit" type="button" class="text-[11px] text-white/50 hover:text-white">Cancel edit</button>` : ''}
+                        <div class="flex items-center gap-1.5">
+                            ${!editingProvider ? `
+                                <button type="button" data-cp-preset="fal" class="cp-preset-btn px-2 py-1 rounded-lg bg-white/5 hover:bg-primary/20 border border-white/10 hover:border-primary/40 text-[10px] font-bold text-white/75 hover:text-primary transition-all">⚡ fal.ai Preset</button>
+                                <button type="button" data-cp-preset="kinovi" class="cp-preset-btn px-2 py-1 rounded-lg bg-white/5 hover:bg-primary/20 border border-white/10 hover:border-primary/40 text-[10px] font-bold text-white/75 hover:text-primary transition-all">⚡ Kinovi Preset</button>
+                            ` : `<button id="cp-cancel-edit" type="button" class="text-[11px] text-white/50 hover:text-white">Cancel edit</button>`}
+                        </div>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div class="flex flex-col gap-1">
                             <label class="text-[10px] font-bold uppercase text-white/45">Provider Name</label>
-                            <input id="cp-name" type="text" value="${escapeHtml(editingProvider?.name || '')}" placeholder="e.g. OpenAI, OpenRouter, My Proxy" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-primary/60">
+                            <input id="cp-name" type="text" value="${escapeHtml(editingProvider?.name || '')}" placeholder="e.g. fal.ai, Kinovi, OpenAI, OpenRouter" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-primary/60">
                         </div>
                         <div class="flex flex-col gap-1">
                             <label class="text-[10px] font-bold uppercase text-white/45">Base URL</label>
-                            <input id="cp-url" type="text" value="${escapeHtml(editingProvider?.baseUrl || '')}" placeholder="https://api.openai.com/v1" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-primary/60">
+                            <input id="cp-url" type="text" value="${escapeHtml(editingProvider?.baseUrl || '')}" placeholder="https://queue.fal.run or https://api.openai.com/v1" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-primary/60">
                         </div>
                         <div class="flex flex-col gap-1">
                             <label class="text-[10px] font-bold uppercase text-white/45">API Key</label>
-                            <input id="cp-key" type="password" value="${escapeHtml(editingProvider?.apiKey || '')}" placeholder="sk-... (optional for local proxies)" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-primary/60">
+                            <input id="cp-key" type="password" value="${escapeHtml(editingProvider?.apiKey || '')}" placeholder="sk-... or FAL_KEY (optional for local proxies)" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-primary/60">
                         </div>
                         <div class="flex flex-col gap-1">
                             <label class="text-[10px] font-bold uppercase text-white/45">Protocol Mode</label>
                             <select id="cp-protocol" class="bg-[#14141e] border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-primary/60">
                                 <option value="openai-images" ${(!editingProvider || editingProvider.protocol === 'openai-images') ? 'selected' : ''}>OpenAI Images API (/images/generations)</option>
                                 <option value="openai-chat-stream" ${editingProvider?.protocol === 'openai-chat-stream' ? 'selected' : ''}>OpenAI Chat — Streamable HTTP / SSE (/chat/completions)</option>
-                                <option value="async-poll" ${editingProvider?.protocol === 'async-poll' ? 'selected' : ''}>Async Submit + Poll REST</option>
+                                <option value="async-poll" ${editingProvider?.protocol === 'async-poll' ? 'selected' : ''}>Async Submit + Poll REST (fal.ai / Kinovi / Queue)</option>
                             </select>
                         </div>
                         <div class="flex flex-col gap-1">
                             <label class="text-[10px] font-bold uppercase text-white/45">Auth Header</label>
                             <select id="cp-auth-type" class="bg-[#14141e] border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-primary/60">
                                 <option value="bearer" ${(!editingProvider || editingProvider.authType === 'bearer') ? 'selected' : ''}>Authorization: Bearer &lt;key&gt;</option>
+                                <option value="key" ${editingProvider?.authType === 'key' ? 'selected' : ''}>Authorization: Key &lt;key&gt; (fal.ai)</option>
                                 <option value="x-api-key" ${editingProvider?.authType === 'x-api-key' ? 'selected' : ''}>x-api-key: &lt;key&gt;</option>
                                 <option value="none" ${editingProvider?.authType === 'none' ? 'selected' : ''}>No Auth (Local Server)</option>
                             </select>
                         </div>
                         <div class="flex flex-col gap-1">
                             <label class="text-[10px] font-bold uppercase text-white/45">Custom Endpoint Path (Optional)</label>
-                            <input id="cp-submit-path" type="text" value="${escapeHtml(editingProvider?.submitPath || '')}" placeholder="Default: /images/generations or /chat/completions" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-primary/60">
+                            <input id="cp-submit-path" type="text" value="${escapeHtml(editingProvider?.submitPath || '')}" placeholder="Default: /{model} for fal.ai/async-poll" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-primary/60">
                         </div>
                         <div class="sm:col-span-2 flex flex-col gap-1">
                             <label class="text-[10px] font-bold uppercase text-white/45">Model IDs (comma-separated, or click Sync after saving)</label>
-                            <input id="cp-models" type="text" value="${escapeHtml((editingProvider?.models || []).map((m) => m.id || m).join(', '))}" placeholder="e.g. gpt-image-1, dall-e-3, google/gemini-2.5-flash-image" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-primary/60">
+                            <input id="cp-models" type="text" value="${escapeHtml((editingProvider?.models || []).map((m) => m.id || m).join(', '))}" placeholder="e.g. fal-ai/flux/dev, fal-ai/kling-video/v2/master/text-to-video" class="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-primary/60">
                         </div>
                     </div>
                     <div class="flex items-center justify-between gap-2 pt-1">
@@ -381,6 +387,42 @@ export function SettingsModal(onClose, initialTab = 'api') {
                 models: rawModels,
             };
         };
+
+        panel.querySelectorAll('.cp-preset-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const preset = btn.dataset.cpPreset;
+                const presets = {
+                    fal: {
+                        name: 'fal.ai',
+                        baseUrl: 'https://queue.fal.run',
+                        protocol: 'async-poll',
+                        authType: 'key',
+                        submitPath: '',
+                        status: '✓ Filled fal.ai preset — paste your fal.ai API Key, Save, then click ↻ Sync.',
+                    },
+                    kinovi: {
+                        name: 'Kinovi',
+                        baseUrl: 'https://kinovi.ai/api/v1',
+                        protocol: 'async-poll',
+                        authType: 'bearer',
+                        submitPath: '',
+                        status: '✓ Filled Kinovi preset — paste your Kinovi API Key, Save, then click ↻ Sync.',
+                    },
+                };
+                const cfg = presets[preset];
+                if (!cfg) return;
+                panel.querySelector('#cp-name').value = cfg.name;
+                panel.querySelector('#cp-url').value = cfg.baseUrl;
+                panel.querySelector('#cp-protocol').value = cfg.protocol;
+                panel.querySelector('#cp-auth-type').value = cfg.authType;
+                panel.querySelector('#cp-submit-path').value = cfg.submitPath;
+                const statusEl = panel.querySelector('#cp-status');
+                if (statusEl) {
+                    statusEl.textContent = cfg.status;
+                    statusEl.className = 'text-[11px] text-emerald-400 font-bold';
+                }
+            });
+        });
 
         panel.querySelector('#cp-cancel-edit')?.addEventListener('click', () => {
             editingCustomId = null;

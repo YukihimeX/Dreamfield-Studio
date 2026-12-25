@@ -396,7 +396,7 @@ export function getUnifiedVideoModels({ providerFilter = 'all' } = {}) {
                 supportsMultiRef: Boolean(m.supportsMultiRef) || vMode === 'ref2v',
                 maxImages: (Boolean(m.supportsMultiRef) || vMode === 'ref2v') ? 9 : 1,
                 aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-                durations: [5, 10, 15],
+                durations: [5, 10, 15, 20, 30, 45],
                 resolutions: ['480p', '720p', '1080p'],
             });
         });
